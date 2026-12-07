@@ -165,7 +165,7 @@ namespace BlackWhale.UI.State
             halveUsedTurn = s.halveUsedTurn, halvedHits = s.halvedHits,
             reverseUsedTurn = s.reverseUsedTurn, reverseStartDay = s.reverseStartDay, reverseTargetId = DrawRules.NullIfEmpty(s.reverseTargetId),
             augments = (string[])s.augments?.Clone(), candidates = (string[])s.candidates?.Clone(),
-            candidateRerolled = (bool[])s.candidateRerolled?.Clone(), downturnEntries = s.downturnEntries, diversifyDays = s.diversifyDays,
+            candidateRerolled = (bool[])s.candidateRerolled?.Clone(), augmentRerollsExhausted = s.augmentRerollsExhausted, downturnEntries = s.downturnEntries, diversifyDays = s.diversifyDays,
             holdings = s.holdings?.Select(CopyHolding).ToArray(),
             insights = s.insights?.Select(v => new StockInsight { companyId = v.companyId, message = v.message, probabilityBps = v.probabilityBps }).ToArray() };
     }

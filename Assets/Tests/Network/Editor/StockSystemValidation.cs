@@ -635,28 +635,40 @@ namespace BlackWhale.Tests
         private static void SixTurns()
         {
             var h = new Harness(); var augmentationTurns = new List<int>();
-            string firstAugment = null;
+            string firstAugment = null; var pastP1 = new List<string>();
             while (h.Room.Snapshot().phase != Protocol.Ended)
             {
                 var s = h.Room.Snapshot();
                 if (s.phase == Protocol.Info) {
                     if (s.turn == 1) firstAugment = h.Market.GetPortfolio("P1").augments.Single();
+                    Check(Players.All(id => h.Market.GetPortfolio(id).augments.Length == (StockRules.IsAugmentTurn(s.turn) ? 1 : 0)),
+                        "exactly this turn's augment is active; the swap turn plays with none (turn " + s.turn + ")");
                     Check(Players.All(id => h.Market.GetPortfolio(id).usedSlots == 0), "every information phase starts without previous holdings");
                     h.FinishInfo();
                 }
                 else if (s.phase == StockRules.AugmentPhase) {
                     augmentationTurns.Add(s.turn);
-                    if (s.turn == 4) {
-                        var offered = h.Market.GetPortfolio("P1");
-                        Check(offered.augments.SequenceEqual(new[] { firstAugment }) && !offered.candidates.Contains(firstAugment), "turn four retains the old augment only until a new choice is confirmed");
-                        var seen = new HashSet<string>(offered.candidates);
-                        foreach (string id in offered.candidates) {
-                            Check(h.Send(1, StockRules.Reroll, new CommandPayload { augmentId = id }).success, "turn four grants three fresh individual rerolls");
-                            seen.UnionWith(h.Market.GetPortfolio("P1").candidates);
-                        }
-                        Check(seen.Count == 6 && !seen.Contains(firstAugment), "six fresh candidates exclude the old augment in turn four");
+                    var offered = h.Market.GetPortfolio("P1");
+                    Check(offered.augments.Length == 0, "last turn's augment is gone when a new turn starts (turn " + s.turn + ")");
+                    if (s.turn == 2) Check(!offered.candidates.Contains(firstAugment), "turn two never offers the turn-one augment");
+                    // 이미 고른 증강은 후보와 다시 뽑기 덱 어디에도 다시 나오지 않는다.
+                    var p1 = h.Market.GetPortfolio("P1");
+                    Check(!p1.candidates.Intersect(pastP1).Any(), "previously chosen augments are never offered again (turn " + s.turn + ")");
+                    var tried = new HashSet<string>(p1.candidates);
+                    for (int slot = 0; slot < p1.candidates.Length && !h.Market.GetPortfolio("P1").augmentRerollsExhausted; slot++) {
+                        if (h.Market.GetPortfolio("P1").candidateRerolled[slot]) continue;
+                        Check(h.Send(1, StockRules.Reroll, new CommandPayload { augmentId = h.Market.GetPortfolio("P1").candidates[slot] }).success, "reroll while fresh candidates remain (turn " + s.turn + ")");
+                        tried.UnionWith(h.Market.GetPortfolio("P1").candidates);
+                    }
+                    Check(tried.Count == Math.Min(6, StockRules.Augments.Length - pastP1.Count) && !tried.Intersect(pastP1).Any(),
+                        "rerolls never bring back a previously chosen augment (turn " + s.turn + ")");
+                    var left = h.Market.GetPortfolio("P1");
+                    if (left.augmentRerollsExhausted) {
+                        string unused = left.candidates.Where((c, i) => !left.candidateRerolled[i]).FirstOrDefault();
+                        if (unused != null) Check(h.Send(1, StockRules.Reroll, new CommandPayload { augmentId = unused }).errorCode == "NO_AUGMENT_CANDIDATES", "empty deck rejects rerolls (turn " + s.turn + ")");
                     }
                     h.Deadline();
+                    pastP1.Add(h.Market.GetPortfolio("P1").augments.Single());
                 }
                 else if (s.phase == Protocol.Selection)
                 {
@@ -666,10 +678,11 @@ namespace BlackWhale.Tests
                 else h.Deadline();
                 Check(h.Room.Snapshot().turn <= 6, "never enters turn seven");
             }
-            Check(augmentationTurns.SequenceEqual(new[] { 1, 4 }), "two timed augmentation rounds");
+            Check(augmentationTurns.SequenceEqual(new[] { 1, 2, 3, 4, 6 }), "augment selection every turn except the swap turn (5)");
+            Check(pastP1.Distinct().Count() == 5, "five different augments over one game");
             Check(h.Market.GetPortfolio("P1").usedSlots == 0, "first-turn holdings never carry into later turns through timeouts");
             Check(h.Market.GetPortfolio("P1").augments.Length == 1, "timeout replaces the old augment with the current first candidate");
-            Check(!h.Market.GetPortfolio("P1").augments.Contains(firstAugment), "first augment does not survive the fourth-turn replacement");
+            Check(!h.Market.GetPortfolio("P1").augments.Contains(firstAugment), "first augment does not survive later replacements");
             var final = h.Room.DrainMessages().Last(d => d.Message.type == "SCOREBOARD").Message.scoreboard;
             Check(final.turn == 6 && final.gameComplete && !string.IsNullOrEmpty(final.winnerPlayerId), "server declares winner at turn six");
         }
@@ -695,7 +708,7 @@ namespace BlackWhale.Tests
             var market = m.GetShareMarket();
             Check(market.Where(c => c.companyId != "BANK").All(c => c.totalShares == 20 && c.owners.All(o => o.shares == 0 && o.reserved == 0)), "all company supply is available again");
             Check(market.Single(c => c.companyId == "BANK").owners.Sum(o => o.shares) == 0, "BANK supply starts unclaimed");
-            Check(m.GetPortfolio("P1").augments.Contains("LONG_TERM") && m.InformationDiscount("P1") == 0, "earned augments still apply in the new turn");
+            Check(m.GetPortfolio("P1").augments.Length == 0 && m.InformationDiscount("P1") == 0, "augments only last for the turn they were picked in");
             Check(m.GetRevealedMarket(new RequestContext("RESET", 1, Protocol.Reveal)).Single(c => c.companyId == "AI").investments.Single(i => i.playerId == "P1").shares == 10,
                 "reset never rewrites the previous turn's public trade history");
             Check(m.TradeShares(new RequestContext("RESET", 2, Protocol.Selection, "P3"), new[] { new ShareOrder { companyId = "AI", targetShares = 10 } }).Success,
