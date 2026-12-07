@@ -137,6 +137,8 @@ namespace BlackWhale.Shared
         /// <summary>[실험] 풀베팅: 이번 턴에 레버리지를 건 사람 수/기업 목록, 강제 청산된 사람 수/기업 목록(누구인지는 숨김).</summary>
         public int leverageCount, liquidationCount;
         public string[] leverageCompanies, liquidatedCompanies;
+        /// <summary>저격!: 이번 턴에 일어난 저격(누가 누구를, 몇 주 강제 매도, 언제까지 매수 금지).</summary>
+        public SnipeEvent[] snipes;
     }
     [Serializable] public sealed class VisibleBundle
     {

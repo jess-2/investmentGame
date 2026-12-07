@@ -830,6 +830,8 @@ namespace BlackWhale.Flow
                 liquidationCount = StockMode && market is ILeverageMarket levered ? levered.LiquidatedThisTurn : 0,
                 leverageCompanies = StockMode && market is ILeverageMarket leverCos ? leverCos.LeveragedCompaniesThisTurn : new string[0],
                 liquidatedCompanies = StockMode && market is ILeverageMarket liqCos ? liqCos.LiquidatedCompaniesThisTurn : new string[0],
+                // 뒤집기!(비밀)는 결과 단계가 되어야 모두에게 공개된다.
+                snipes = StockMode && market is ISnipeMarket sniper ? sniper.SnipesThisTurn(ReverseRules.Revealed(phase)) : new SnipeEvent[0],
                 shareMarket = StockMode && turn > 0 ? Stock.GetShareMarket() : new CompanyShareState[0],
                 liveAssets = StockMode && turn > 0
                     ? (phase == Protocol.Result || phase == Protocol.Ended

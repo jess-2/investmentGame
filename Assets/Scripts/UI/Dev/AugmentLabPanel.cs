@@ -23,6 +23,7 @@ namespace BlackWhale.UI.Dev
             ("장기", "장기", new Color32(0xE8, 0xA8, 0x38, 0xFF), true, ""),
             ("분산", "분산", new Color32(0x2B, 0xB8, 0x9C, 0xFF), true, ""),
             ("아이템", "아이템 (추후 추가예정)", new Color32(0x8E, 0x7A, 0xD8, 0xFF), true, "추후 추가 예정"),
+            ("공격", "공격", new Color32(0xFF, 0x3B, 0x3B, 0xFF), false, ""),
             ("기타", "기타", new Color32(0x8A, 0x8A, 0x96, 0xFF), false, "")
         };
 
@@ -79,6 +80,7 @@ namespace BlackWhale.UI.Dev
             if (raw.Contains("장기")) return "장기";
             if (raw.Contains("분산")) return "분산";
             if (raw.Contains("아이템")) return "아이템";
+            if (raw.Contains("공격")) return "공격";
             return "기타";
         }
 
@@ -354,6 +356,15 @@ namespace BlackWhale.UI.Dev
                     break;
                 case "HIDDEN_LOSS_CONTROL":
                     summary = "• 적용: 모든 기업\n• 26~30일 히든 구간 손실 0.5배 · 수익 2배";
+                    break;
+                case ReverseRules.Id:
+                    summary = "• 적용: 실시간 매매 중 턴당 1회 · 전광판에서 상대 칸 두 번 클릭(상대는 모름)\n• 다음 날부터 5일 동안 상대의 수익이 손실로 뒤집힘 · 결과 화면에서 공개";
+                    break;
+                case HalveRules.Id:
+                    summary = "• 적용: 실시간 매매 중 턴당 1회 · 전광판에서 상대 칸 두 번 클릭\n• 상대의 이번 턴 수익이 플러스면 50%로 감소(손실이면 그대로)";
+                    break;
+                case SnipeRules.Id:
+                    summary = "• 적용: 실시간 매매 중 턴당 1회 · 전광판에서 상대 칸 두 번 클릭\n• 상대 주식(BANK 제외) 전부 강제 매도 + 5일 매수 금지";
                     break;
                 case "DOWNTURN_EXPLORER":
                     summary = "• 적용: 모든 기업 (기업당 최대 10주)\n• 하락 전용 모드 · 수익·손실 2.5배 · 투자금 손실 -50% 시 강제 종료";

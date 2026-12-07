@@ -122,7 +122,8 @@ namespace BlackWhale.Rules
                 DeveloperCheckpoint.Map(stockHistory, values => values.ToDictionary(p => p.Key, p => p.Value.ToDictionary(c => c.Key, c => c.Value))),
                 DeveloperCheckpoint.Map(stockShortHistory, values => values.ToDictionary(p => p.Key, p => p.Value.ToDictionary(c => c.Key, c => c.Value))),
                 CaptureDrawState(), // [실험] 그리기 턴
-                CaptureLeverageState() // [실험] 풀베팅
+                CaptureLeverageState(), // [실험] 풀베팅
+                CaptureSnipeState() // 저격!
             };
             return () => { foreach (var action in restore) action(); ProcessedDay = savedDay; liveTrading = savedLive; allLocked = savedLocked; };
         }
@@ -381,6 +382,9 @@ namespace BlackWhale.Rules
             int maxTarget = shortOnly ? 0 : cap;
             if (target < minTarget || target > maxTarget) return new RuleResult("SHARE_LIMIT");
             if (target < 0 && p.ShortLiquidatedCompanies.Contains(company)) return new RuleResult("SHORT_LIQUIDATED");
+            // 저격!에 맞으면 5일 동안 BANK 말고는 새로 사거나(매도 포지션 포함) 늘릴 수 없다. 파는 것은 된다.
+            bool opens = Math.Abs(target) > Math.Abs(current) || current != 0 && target != 0 && Math.Sign(current) != Math.Sign(target);
+            if (company != "BANK" && opens && SnipeBuyBlocked(context.PlayerId)) return new RuleResult("SNIPE_BLOCKED");
             int delta = target - current;
             if (delta == 0) return new RuleResult();
             int slotDelta = Math.Abs(target) - Math.Abs(current);
@@ -430,6 +434,7 @@ namespace BlackWhale.Rules
                 holdings = p.Shares.Select(v => BuildHolding(playerId, p, v.Key)).ToArray(),
                 insights = Array.Empty<StockInsight>() };
             DecorateLeveragePortfolio(playerId, state); // [실험] 풀베팅
+            DecorateSnipePortfolio(playerId, state); // 저격!
             return state;
         }
         public RuleResult TradeShares(RequestContext c, ShareOrder[] requested)
@@ -605,6 +610,8 @@ namespace BlackWhale.Rules
                         change = -change;
                         dayShortUnitChange[company] = change;
                     }
+                    // 뒤집기!: 걸린 5일 동안은 이 칸이 벌어 줄 수익이 같은 크기의 손실이 된다(손실은 그대로).
+                    if (explicitHold) change = ApplyReversal(entry.Key, day, change);
                     p.Gain[company] += change;
                     if (explicitHold) p.SessionGain[company] += change;
                     if (day >= 26 && explicitHold) p.HiddenGain[company] += change;
@@ -768,6 +775,7 @@ namespace BlackWhale.Rules
                 decimal totalGain = TotalCompanyGain(player, v.Key, maxQty, out _);
                 profit += (long)Math.Round(investable * totalGain / StockRules.Slots, MidpointRounding.AwayFromZero);
             }
+            profit = HalveRules.Apply(profit, HalveHits(player)); // 반토막!: 플러스 수익이면 실시간 평가액에도 바로 반영
             return Math.Max(0, investable + profit);
         }
         private PlayerSettlement SettleStockPlayer(string player)
@@ -776,15 +784,26 @@ namespace BlackWhale.Rules
             long investable = turnStartAssets[player], profit = 0;
             var p = stockPlayers[player];
             var result = new PlayerSettlement { playerId = player, startingAssets = turnStartAssets[player] };
+            // 반토막!: 이번 턴 총수익이 플러스면 기업별 손익을 같은 비율로 줄여 총수익을 절반(맞은 횟수만큼)으로 만든다.
+            // 줄어든 몫은 증강 효과(augmentBonus, 음수)로 기록해 기본 손익(baseProfit)은 그대로 보인다.
+            int halveHits = HalveHits(player);
+            decimal keep = 1m;
+            if (halveHits > 0)
+            {
+                decimal raw = 0m;
+                foreach (var v in p.DailyQuantity.Where(v => v.Value.Max() > 0))
+                    raw += investable * TotalCompanyGain(player, v.Key, v.Value.Max(), out _) / StockRules.Slots;
+                if (raw > 0) for (int i = 0; i < halveHits; i++) keep = keep * HalveRules.KeepPercent / 100m;
+            }
             foreach (var v in p.DailyQuantity.Where(v => v.Value.Max() > 0))
             {
                 int maxQty = v.Value.Max();
                 long allocated = investable * maxQty / StockRules.Slots;
                 decimal totalGain = TotalCompanyGain(player, v.Key, maxQty, out decimal clampedRawGain);
                 long baseAmount = (long)Math.Round(investable * clampedRawGain / StockRules.Slots, MidpointRounding.AwayFromZero);
-                long amount = (long)Math.Round(investable * totalGain / StockRules.Slots, MidpointRounding.AwayFromZero);
+                long amount = (long)Math.Round(investable * totalGain * keep / StockRules.Slots, MidpointRounding.AwayFromZero);
                 long bonus = amount - baseAmount;
-                int rate = (int)Math.Round(10000m * totalGain / maxQty);
+                int rate = (int)Math.Round(10000m * totalGain * keep / maxQty);
                 result.baseProfit += baseAmount; result.augmentBonus += bonus;
                 result.companyProfits.Add(new CompanyProfit { companyId = v.Key, allocatedAssets = allocated, profit = amount, baseProfit = baseAmount, augmentBonus = bonus, returnBps = rate });
                 profit += amount;

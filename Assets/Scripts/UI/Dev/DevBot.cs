@@ -122,6 +122,15 @@ namespace BlackWhale.UI.Dev
                 // [실험] 풀베팅: 크게 오를 것 같은 보유 기업이 보이면 레버리지를 건다(게임당 한 번).
                 if (!s.swapTurn && !controller.Store.HasPending(LeverageRules.Use) && strategy.LeverageTarget(view, s) is string lever)
                 { controller.UseLeverage(lever); since = now; return; }
+                // 저격!: 주식을 많이 들고 있는 상대가 보이면 쏜다(턴당 한 번).
+                if (!s.swapTurn && !controller.Store.HasPending(SnipeRules.Use) && strategy.SnipeTarget(view, s) is string snipeTarget)
+                { controller.UseSnipe(snipeTarget); since = now; return; }
+                // 반토막!: 이번 턴 수익률이 높은 상대를 20일차 이후에 노린다(턴당 한 번).
+                if (!s.swapTurn && !controller.Store.HasPending(HalveRules.Use) && strategy.HalveTarget(view, s) is string halveTarget)
+                { controller.UseHalve(halveTarget); since = now; return; }
+                // 뒤집기!: 주식을 많이 든 상대를 몰래 노린다(턴당 한 번).
+                if (!s.swapTurn && !controller.Store.HasPending(ReverseRules.Use) && strategy.ReverseTarget(view, s) is string reverseTarget)
+                { controller.UseReverse(reverseTarget); since = now; return; }
                 foreach (var id in strategy.RankStockCompanies(view, s))
                 {
                     var holding = view.portfolio.holdings.FirstOrDefault(v => v.companyId == id);

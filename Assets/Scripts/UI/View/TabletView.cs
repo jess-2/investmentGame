@@ -982,6 +982,127 @@ namespace BlackWhale.UI.View
             _leverageAlert = message; _leverageAlertDays = 1;
             ShowBannerAlways(message); UiSound.Play(UiSound.Kind.Turn);
         }
+        // ───────── 저격! ─────────
+        private const float SnipeArmSeconds = 3f;
+        private string _snipeArmed, _snipeKey;
+        private float _snipeArmedAt;
+        private int _lastSnipeCount, _reverseAnnouncedTurn;
+        private readonly HashSet<int> _seenSnipes = new HashSet<int>();
+
+        /// <summary>지금 쓸 수 있는 저격류 증강: 저격!(SNIPE) 또는 반토막!(HALVE). 없으면 null.</summary>
+        private string ReadyAttack(PublicState s, PortfolioState p)
+        {
+            if (SnipeRules.CanUse(s, p) && !Store.HasPending(SnipeRules.Use)) return SnipeRules.Id;
+            if (HalveRules.CanUse(s, p) && !Store.HasPending(HalveRules.Use)) return HalveRules.Id;
+            if (ReverseRules.CanUse(s, p) && !Store.HasPending(ReverseRules.Use)) return ReverseRules.Id;
+            return null;
+        }
+        private static string AttackName(string id) => id == HalveRules.Id ? "반토막" : id == ReverseRules.Id ? "뒤집기" : "저격";
+
+        /// <summary>전광판 칸 클릭: 저격류 증강을 쓸 수 있으면 첫 클릭은 조준(3초), 같은 칸을 한 번 더 누르면 발사.</summary>
+        public void OnRankSlotClicked(string playerId)
+        {
+            var s = Store.Public; var p = Store.View?.portfolio;
+            string attack = ReadyAttack(s, p);
+            if (attack == null || string.IsNullOrEmpty(playerId) || playerId == _c.LocalPlayerId) return;
+            if (_snipeArmed == playerId && Time.unscaledTime - _snipeArmedAt <= SnipeArmSeconds)
+            {
+                _snipeArmed = null;
+                var sent = attack == HalveRules.Id ? _c.UseHalve(playerId) : attack == ReverseRules.Id ? _c.UseReverse(playerId) : _c.UseSnipe(playerId);
+                if (sent == CommandStatus.Sent) UiSound.Play(UiSound.Kind.Sell);
+                return;
+            }
+            _snipeArmed = playerId; _snipeArmedAt = Time.unscaledTime;
+            UiSound.Play(UiSound.Kind.Turn); // 조준 안내는 칸 위의 '한 번 더 눌러' 표시로만(상단 알림 띠 없음)
+        }
+
+        /// <summary>매 프레임: 전광판 칸마다 조준 가능/조준 중/매수 금지 일수를 맞춘다.</summary>
+        private void UpdateSnipeSlots()
+        {
+            var s = Store.Public; var p = Store.View?.portfolio;
+            if (_snipeArmed != null && Time.unscaledTime - _snipeArmedAt > SnipeArmSeconds) _snipeArmed = null;
+            bool live = s?.stockSystem == true && s.phase == Protocol.Investment;
+            string attack = live ? ReadyAttack(s, p) : null;
+            string attackName = AttackName(attack);
+            int day = p?.processedDay ?? 0;
+            foreach (var slot in _slots)
+            {
+                string id = slot.PlayerId;
+                bool aimable = attack != null && !string.IsNullOrEmpty(id) && id != _c.LocalPlayerId;
+                slot.SetSnipe(aimable, aimable && _snipeArmed == id, live ? SnipeRules.BlockedDaysLeft(s, id, day) : 0,
+                    attackName, live ? HalveRules.HitsThisTurn(s, id) : 0);
+            }
+            // 뒤집기!는 공개 기록이 없으므로, 내 포트폴리오에 이번 턴 사용이 보이면 나에게만 성공을 알린다.
+            if (live && p != null && p.reverseUsedTurn == s.turn && !string.IsNullOrEmpty(p.reverseTargetId) && _reverseAnnouncedTurn != s.turn)
+            {
+                _reverseAnnouncedTurn = s.turn; // 알림 띠는 띄우지 않고 조준선 연출·효과음만
+                UiSound.Play(UiSound.Kind.Warning);
+                var target = _slots.FirstOrDefault(x => x.PlayerId == p.reverseTargetId);
+                if (target != null) SnipeHitFx.Play(target.Rect);
+            }
+        }
+
+        /// <summary>새 저격이 공개되면 모두에게 알리고, 맞은 칸에 조준선 연출, 내가 맞았으면 화면을 흔든다.
+        /// 저격 증강이 있으면 매매가 시작될 때 사용법을 한 번 알려 준다.</summary>
+        private void DetectSnipe(PublicState s)
+        {
+            string key = s.turn + "|" + s.developerRevision;
+            int count = s.snipes?.Length ?? 0;
+            if (key != _snipeKey)
+            {
+                _snipeKey = key; _lastSnipeCount = count; _snipeArmed = null; _seenSnipes.Clear();
+                if (s.snipes != null) foreach (var old in s.snipes) if (old != null) _seenSnipes.Add(old.order);
+                return;
+            }
+            // 결과 단계에서 비밀(뒤집기) 기록이 중간 순서로 끼어들 수 있어서, 개수가 아니라 기록 번호로 새 것을 찾는다.
+            var fresh = (s.snipes ?? new SnipeEvent[0]).Where(e => e != null && !_seenSnipes.Contains(e.order)).OrderBy(e => e.order).ToArray();
+            _lastSnipeCount = count;
+            foreach (var e in fresh)
+            {
+                _seenSnipes.Add(e.order);
+                bool meShot = e.shooterId == _c.LocalPlayerId, meHit = e.targetId == _c.LocalPlayerId;
+                if (e.kind == ReverseRules.Id)
+                {
+                    // 결과 공개: 누가 누구에게 뒤집기를 썼는지, 며칠, 얼마나 줄었는지
+                    string span = (e.day + 1) + "~" + Math.Min(30, e.day + ReverseRules.Days) + "일";
+                    string loss = e.reversedLoss > 0 ? " · 수익 " + DisplayFormat.Money(e.reversedLoss) + " 감소" : " · 뒤집힌 수익 없음";
+                    ShowBannerAlways(meHit
+                        ? "<color=#C084FC><b>결과 공개: " + PlayerName(e.shooterId) + "에게 뒤집기!를 당했었다!</b></color> " + span + " 수익→손실" + loss
+                        : meShot
+                        ? "<color=#C084FC><b>결과 공개: " + PlayerName(e.targetId) + " 뒤집기!</b></color> " + span + " 수익→손실" + loss
+                        : "<color=#C084FC><b>결과 공개: " + PlayerName(e.shooterId) + " → " + PlayerName(e.targetId) + " 뒤집기!</b></color> " + span + " 수익→손실" + loss);
+                    UiSound.Play(UiSound.Kind.Warning);
+                    var revealed = _slots.FirstOrDefault(x => x.PlayerId == e.targetId);
+                    if (revealed != null) SnipeHitFx.Play(revealed.Rect);
+                    if (meHit) MoneyFx.Loss(FullFxLayer, ScreenRect);
+                    continue;
+                }
+                if (e.kind == HalveRules.Id)
+                {
+                    const string effect = "이번 턴 수익 50% 감소 (손실이면 그대로)";
+                    // 쏜 사람에게는 '성공!' 알림을 띄우지 않는다(조준선 연출·효과음만).
+                    if (!meShot) ShowBannerAlways(meHit
+                        ? "<color=#FF5A5A><b>" + PlayerName(e.shooterId) + "에게 반토막당했다!</b></color> " + effect
+                        : "<color=#FF5A5A><b>" + PlayerName(e.shooterId) + " → " + PlayerName(e.targetId) + " 반토막!</b></color> " + effect);
+                    UiSound.Play(UiSound.Kind.Warning);
+                    var hitSlot = _slots.FirstOrDefault(x => x.PlayerId == e.targetId);
+                    if (hitSlot != null) SnipeHitFx.Play(hitSlot.Rect);
+                    if (meHit) MoneyFx.Loss(FullFxLayer, ScreenRect);
+                    continue;
+                }
+                string shares = e.closedShares > 0 ? "보유 주식 " + e.closedShares + "주 강제 매도" : "보유 주식 없음";
+                string msg = meHit
+                    ? "<color=#FF5A5A><b>" + PlayerName(e.shooterId) + "에게 저격당했다!</b></color> " + shares + " · " + SnipeRules.BlockDays + "일 동안 매수 금지 (BANK·매도는 가능)"
+                    : "<color=#FF5A5A><b>" + PlayerName(e.shooterId) + " → " + PlayerName(e.targetId) + " 저격!</b></color> " + shares + " · " + SnipeRules.BlockDays + "일 매수 금지";
+                if (!meShot) ShowBannerAlways(msg); // 쏜 사람에게는 '성공!' 알림 없음(조준선 연출·효과음만)
+                UiSound.Play(UiSound.Kind.Warning);
+                var slot = _slots.FirstOrDefault(x => x.PlayerId == e.targetId);
+                if (slot != null) SnipeHitFx.Play(slot.Rect);
+                if (meHit) MoneyFx.Loss(FullFxLayer, ScreenRect);
+            }
+            _lastSnipeCount = count;
+        }
+
         private static string NewestCompany(string[] companies, int previousCount)
         {
             if (companies == null || companies.Length == 0) return "";
@@ -1067,6 +1188,7 @@ namespace BlackWhale.UI.View
                 if (contextChanged && day.HasValue && !s.swapTurn && _leverageAlertDays > 0 && s.phase == Protocol.Investment)
                 { _leverageAlertDays--; ShowBannerAlways(_leverageAlert); } // 레버리지 알림만 강조 표시(2초 일차 배너 스팸 제거)
                 DetectLeverage(s);
+                DetectSnipe(s);
                 _lastDay = day;
             }
 
@@ -1272,6 +1394,7 @@ namespace BlackWhale.UI.View
                     EventSystem.current.SetSelectedGameObject(null);
             }
             HandleChatHotkeys();
+            UpdateSnipeSlots();
             _pageHint.text = ""; // 화면 아래 안내 문구는 표시하지 않음(가장자리 클릭 이동은 그대로 동작)
 
 
@@ -1731,6 +1854,35 @@ namespace BlackWhale.UI.View
                         : "<b>사용 완료 (0/" + LeverageRules.MaxUses + ")</b>\n<size=10>남은 횟수 없음</size>";
                     Emit(id + ":idle", "ConditionProgress", prog, false, text, 0);
                 }
+                return RowHeight();
+            }
+
+            if (id == ReverseRules.Id)
+            {
+                // 발동 순간에만 연출을 보여 주고, 5일 동안 남은 일수를 계속 세지는 않는다.
+                bool usedNow = portfolio != null && Store.Public != null && portfolio.reverseUsedTurn == Store.Public.turn;
+                string text = usedNow
+                    ? "<b>이번 턴 사용 완료</b>\n<size=10>결과 화면에서 공개</size>"
+                    : "<b>사용 가능 1/1</b>\n<size=10>전광판 칸 두 번 클릭 · 몰래</size>";
+                Emit(id + (usedNow ? ":used" : ":ready"), "ConditionProgress", usedNow ? 0f : 1f, !usedNow, text, 0);
+                return RowHeight();
+            }
+            if (id == HalveRules.Id)
+            {
+                bool usedNow = portfolio != null && Store.Public != null && portfolio.halveUsedTurn == Store.Public.turn;
+                string text = usedNow
+                    ? "<b>이번 턴 사용 완료</b>\n<size=10>다음 턴에 다시 1회</size>"
+                    : "<b>사용 가능 1/1</b>\n<size=10>전광판 칸 두 번 클릭</size>";
+                Emit(id + (usedNow ? ":used" : ":ready"), "ConditionProgress", usedNow ? 0f : 1f, !usedNow, text, 0);
+                return RowHeight();
+            }
+            if (id == SnipeRules.Id)
+            {
+                bool usedNow = portfolio != null && Store.Public != null && portfolio.snipeUsedTurn == Store.Public.turn;
+                string text = usedNow
+                    ? "<b>이번 턴 사용 완료</b>\n<size=10>다음 턴에 다시 1회</size>"
+                    : "<b>사용 가능 1/1</b>\n<size=10>전광판 칸 두 번 클릭</size>";
+                Emit(id + (usedNow ? ":used" : ":ready"), "ConditionProgress", usedNow ? 0f : 1f, !usedNow, text, 0);
                 return RowHeight();
             }
 
@@ -2280,9 +2432,54 @@ namespace BlackWhale.UI.View
             _gap.rectTransform.anchorMin = new Vector2(0, 0); _gap.rectTransform.anchorMax = new Vector2(1, .5f);
             _gap.rectTransform.offsetMin = new Vector2(52, 2); _gap.rectTransform.offsetMax = new Vector2(-4, -10);
 
+            // 저격! 조준 표시: 저격할 수 있을 때 마우스를 올리면 빨간 조준 칸이 뜨고, 한 번 누르면 '한 번 더!'로 바뀐다.
+            _aim = UiKit.Panel(_rt, "SnipeAim", new Color32(0x4A, 0x0C, 0x10, 0xEC));
+            UiKit.Stretch(_aim.rectTransform);
+            UiKit.AddFrame(_aim, new Color32(0xFF, 0x3B, 0x3B, 0xFF));
+            _aimText = UiKit.Label(_aim.transform, "", 13, Color.white, TextAnchor.MiddleCenter, FontStyle.Bold);
+            UiKit.Stretch(_aimText.rectTransform, 2, 2, 2, 2);
+            _aimText.raycastTarget = false;
+            _aim.gameObject.SetActive(false);
+
             // 플레이어 칸을 클릭해서 팝업을 고정하지 않고, 마우스가 칸 위에 있을 때만 표시합니다.
             // 칸에서 마우스가 벗어나면 즉시 숨겨서 이전처럼 팝업이 화면에 남지 않게 합니다.
-            UiKit.Hover(bg.gameObject, () => owner.ShowPlayerPopup(_row, _rt), owner.HidePopup);
+            UiKit.Hover(bg.gameObject, () => { _hover = true; ApplySnipe(); owner.ShowPlayerPopup(_row, _rt); }, () => { _hover = false; ApplySnipe(); owner.HidePopup(); });
+            // 저격!: 실시간 매매 중 저격 증강이 있으면 칸을 눌러 그 사람을 쏜다(두 번 눌러 확정).
+            UiKit.Click(bg.gameObject, () => owner.OnRankSlotClicked(_row?.PlayerId));
+        }
+
+        private readonly Image _aim;
+        private readonly Text _aimText;
+        private bool _hover, _aimable, _armed;
+        private int _blockedDays, _halvedHits, _reverseDays;
+        private string _attackName = "저격";
+        /// <summary>저격류 표시: aimable = 이 칸을 쏠 수 있음, armed = 한 번 눌러 둔 상태, attackName = 쏠 증강 이름(저격/반토막),
+        /// blockedDays = 저격당해 매수 금지 남은 일수, halvedHits = 이번 턴 반토막 맞은 횟수.</summary>
+        /// <param name="reverseDays">뒤집기!를 내가 이 사람에게 걸었을 때만: 남은 일수(내 화면에만 보임)</param>
+        public void SetSnipe(bool aimable, bool armed, int blockedDays, string attackName = "저격", int halvedHits = 0, int reverseDays = 0)
+        {
+            if (_aimable == aimable && _armed == armed && _blockedDays == blockedDays && _attackName == attackName && _halvedHits == halvedHits && _reverseDays == reverseDays) return;
+            _aimable = aimable; _armed = armed; _blockedDays = blockedDays; _attackName = attackName; _halvedHits = halvedHits; _reverseDays = reverseDays;
+            ApplySnipe();
+        }
+        private string StatusBadge()
+        {
+            if (_blockedDays > 0) return "<color=#FF5A5A><b>매수 금지 " + _blockedDays + "일</b></color>";
+            if (_halvedHits > 0) return "<color=#FF5A5A><b>수익 반토막" + (_halvedHits > 1 ? " ×" + _halvedHits : "") + "</b></color>";
+            return null;
+        }
+        private void ApplySnipe()
+        {
+            bool show = _row != null && _aimable && (_hover || _armed);
+            if (_aim.gameObject.activeSelf != show) _aim.gameObject.SetActive(show);
+            if (show)
+            {
+                _aim.transform.SetAsLastSibling();
+                // 아래 이름 글자가 비치지 않게 진한 바탕으로 덮는다(조준 중이면 더 밝은 빨강).
+                _aim.color = _armed ? new Color32(0xA8, 0x16, 0x1C, 0xF5) : new Color32(0x4A, 0x0C, 0x10, 0xEC);
+                _aimText.text = _armed ? "한 번 더 눌러\n<size=16>" + _attackName + "!</size>" : "<size=16>◎ " + _attackName + "</size>\n<size=10>클릭해서 조준</size>";
+            }
+            if (_row != null && StatusBadge() is string badge) _gap.text = badge;
         }
 
         /// <param name="fromIndex">이번에 순서가 바뀌었으면 이 플레이어가 있던 칸 번호, 아니면 -1</param>
@@ -2334,6 +2531,7 @@ namespace BlackWhale.UI.View
                     : "<color=#EF4444>1등과 " + FormatCompactWon(diff) + "</color>";
             }
             else _gap.text = "";
+            if (StatusBadge() is string badge) _gap.text = badge;
             if (row.SwapReturnBps.HasValue)
             {
                 int rate = row.SwapReturnBps.Value;

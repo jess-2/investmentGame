@@ -16,6 +16,8 @@ namespace BlackWhale.Tests
     {
         [Test] public void StockPatternsAndInformationWindows()
         { TestContext.WriteLine(string.Join("\n", StockPatternValidation.Run())); }
+        [Test] public void SnipeAugment()
+        { TestContext.WriteLine(string.Join("\n", SnipeValidation.Run())); }
         [UnityTest] public IEnumerator NextATimingBotsAndTenTurns()
         {
             var task = NextAValidation.Run(new UnityWireCodec());

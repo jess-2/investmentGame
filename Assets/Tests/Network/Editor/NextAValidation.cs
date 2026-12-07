@@ -223,10 +223,10 @@ namespace BlackWhale.Tests
             for (int p = 1; p <= 4; p++) Check(early.Send(p, "COMPLETE_PHASE").success, "early completion");
             Check(early.Room.Snapshot().selectionDeadlineAtServerSeconds == 24, "new pick deadline");
             var h = new Harness(new GameSettings(turns: 1, enableProgressionFeatures: false));
-            var times = new[] { 90, 122, 145, 155, 160 };
+            var times = new[] { 90, 122, 145, 155, 163 }; // 결과 화면 8초(155 → 163)
             var phases = new[] { Protocol.Selection, Protocol.Investment, Protocol.Reveal, Protocol.Result, Protocol.Ended };
             for (int i = 0; i < times.Length; i++)
-            { h.Clock.Seconds = times[i]; h.Room.Tick(); Check(h.Room.Snapshot().phase == phases[i], "160 timeline " + times[i]); }
+            { h.Clock.Seconds = times[i]; h.Room.Tick(); Check(h.Room.Snapshot().phase == phases[i], "163 timeline " + times[i]); }
             Check(h.Market.GetScoreboard(1) != null, "settled real B");
         }
         private static PlayerView StrategyView(int aiExit, int bankExit)
@@ -463,17 +463,17 @@ namespace BlackWhale.Tests
         }
         private static void AuctionDeadline()
         {
-            foreach (double receipt in new[] { 334.999, 335.0 })
+            foreach (double receipt in new[] { 340.999, 341.0 })
             {
-                var h = new Harness(); h.Start(); h.Clock.Seconds = 320; h.Room.Tick();
+                var h = new Harness(); h.Start(); h.Clock.Seconds = 326; h.Room.Tick(); // 결과 화면 8초: 1·2턴이 3초씩 길어져 3턴은 326초에 시작
                 Check(h.Room.Snapshot().turn == 3 && h.Room.Snapshot().phase == Protocol.Auction, "auction timeline");
                 var command = new Command { type = "SUBMIT_BID", requestId = "auction-boundary", turn = 3, payload = new CommandPayload { bidAmount = 10 } };
-                h.Clock.Seconds = 340;
+                h.Clock.Seconds = 346;
                 var result = h.Room.ProcessCommandAt("c1", command, receipt);
-                Check(result.success == (receipt < 335), "auction receipt boundary");
+                Check(result.success == (receipt < 341), "auction receipt boundary");
                 h.Room.Tick();
-                Check(h.Room.Snapshot().phase == Protocol.Info && h.Room.Snapshot().phaseEndsAtServerSeconds == 425, "auction adds fifteen, INFO ninety");
-                Check(h.Room.ProcessCommandAt("c1", command, 340).success == result.success, "bid replay after phase");
+                Check(h.Room.Snapshot().phase == Protocol.Info && h.Room.Snapshot().phaseEndsAtServerSeconds == 431, "auction adds fifteen, INFO ninety");
+                Check(h.Room.ProcessCommandAt("c1", command, 346).success == result.success, "bid replay after phase");
             }
         }
         private static void FinalRanking()

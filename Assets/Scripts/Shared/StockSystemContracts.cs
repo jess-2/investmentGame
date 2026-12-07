@@ -18,7 +18,7 @@ namespace BlackWhale.Shared
         public const string Trade = "DRAFT_SHARES", Pass = "PASS_DRAFT", Choose = "CHOOSE_AUGMENT", Priority = "USE_DRAFT_PRIORITY";
         public const string Reroll = "REROLL_AUGMENT";
         public const string RiskCategory = "(위험)", LongTermCategory = "(장기)", DiversifyCategory = "(분산)", ItemCategory = "(아이템)", AttackCategory = "(공격)";
-        public static readonly string[] Augments = { "MAJOR_SHAREHOLDER", "DIVERSIFY", "LONG_TERM", "HIDDEN_LOSS_CONTROL", "STEADY_BUY", "HOLD_TO_END", "DOWNTURN_EXPLORER", LeverageRules.Id };
+        public static readonly string[] Augments = { "MAJOR_SHAREHOLDER", "DIVERSIFY", "LONG_TERM", "HIDDEN_LOSS_CONTROL", "STEADY_BUY", "HOLD_TO_END", "DOWNTURN_EXPLORER", LeverageRules.Id, SnipeRules.Id, HalveRules.Id, ReverseRules.Id };
         private static readonly Dictionary<string, string> _nameOverrides = new Dictionary<string, string>();
         private static readonly Dictionary<string, string> _descOverrides = new Dictionary<string, string>();
         private static readonly Dictionary<string, string> _catOverrides = new Dictionary<string, string>();
@@ -45,6 +45,7 @@ namespace BlackWhale.Shared
                 case "MAJOR_SHAREHOLDER": case "BIO_RESEARCH": case "SPACE_PIONEER": case "CONCENTRATION": case LeverageRules.Id: return RiskCategory;
                 case "LONG_TERM": case "STEADY_BUY": case "HOLD_TO_END": return LongTermCategory;
                 case "DIVERSIFY": case "HIDDEN_LOSS_CONTROL": case "DOWNTURN_EXPLORER": case "ANALYST": case "CASH_INTEREST": return DiversifyCategory;
+                case SnipeRules.Id: case HalveRules.Id: case ReverseRules.Id: return AttackCategory;
                 default: return "";
             }
         }
@@ -73,6 +74,9 @@ namespace BlackWhale.Shared
                 case "HOLD_TO_END": return "끝까지 보유";
                 case "DOWNTURN_EXPLORER": return "하락장 탐색기";
                 case LeverageRules.Id: return "풀베팅 (위험)";
+                case SnipeRules.Id: return "저격!";
+                case HalveRules.Id: return "반토막!";
+                case ReverseRules.Id: return "뒤집기!";
                 default: return id ?? "";
             }
         }
@@ -98,6 +102,9 @@ namespace BlackWhale.Shared
                 case "STEADY_BUY": return "서로 다른 날 3번 이상 나눠 사고 15일 이상 보유하면 수익률 3배.\n(턴당 최대 2개 기업 적용)";
                 case "HOLD_TO_END": return "20일 이상 보유하고 마지막 날(30일)까지 팔지 않으면 수익률 4배.\n(1개 기업 한정 적용)";
                 case LeverageRules.Id: return "원하는 1개 기업에 1회, 수익·손실 4배를 겁니다.\n투자금 손실이 -60% 이상이면 그 기업 투자가 강제 종료됩니다.";
+                case ReverseRules.Id: return "실시간 매매 중 왼쪽 전광판에서 1명을 몰래 노립니다. (턴당 1회)\n그 뒤 5일 동안 그 사람이 버는 수익이 손실로 뒤집힙니다. 상대는 모르고, 결과 화면에서 공개됩니다.";
+                case HalveRules.Id: return "실시간 매매 중 왼쪽 전광판에서 1명을 노립니다. (턴당 1회)\n그 사람의 이번 턴 수익이 플러스면 50%로 줄어듭니다. (손실이면 그대로)";
+                case SnipeRules.Id: return "실시간 매매 중 왼쪽 전광판에서 1명을 저격합니다. (턴당 1회)\n그 사람의 주식(BANK 제외)을 전부 강제 매도시키고, 5일 동안 매수를 막습니다.";
                 default: return "";
             }
         }
@@ -143,6 +150,13 @@ namespace BlackWhale.Shared
         public int leverageTurn, leverageUses, leverageStartDay, leverageReturnBps;
         public string leverageCompany;
         public bool leverageLiquidated;
+        /// <summary>저격!: 마지막으로 저격을 쓴 턴(0 = 안 씀), 내가 맞아서 매수 금지가 풀리는 일차(0 = 금지 없음, 이번 턴 기준).</summary>
+        public int snipeUsedTurn, buyBlockedUntilDay;
+        /// <summary>반토막!: 마지막으로 쓴 턴(0 = 안 씀), 이번 턴에 내가 맞은 횟수.</summary>
+        public int halveUsedTurn, halvedHits;
+        /// <summary>뒤집기!(쏜 사람 본인 화면에만): 마지막으로 쓴 턴, 이번 턴 대상, 쏜 일차(다음 날부터 5일 적용).</summary>
+        public int reverseUsedTurn, reverseStartDay;
+        public string reverseTargetId;
         public int CashSlots => capacity - usedSlots;
         public int AvailableToBuy(CompanyShareState market)
         {

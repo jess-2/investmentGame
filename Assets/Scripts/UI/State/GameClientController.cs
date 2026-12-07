@@ -179,6 +179,27 @@ namespace BlackWhale.UI.State
             if (Store.HasPending(LeverageRules.Use)) return CommandStatus.AlreadyPending;
             Send(LeverageRules.Use, new CommandPayload { companyId = company }); return CommandStatus.Sent;
         }
+        /// <summary>저격!: 실시간 매매 중 전광판에서 고른 플레이어를 저격한다(턴당 한 번).</summary>
+        public CommandStatus UseSnipe(string targetPlayerId)
+        {
+            if (!HasCurrentPlayerView || !SnipeRules.CanTarget(Store.Public, Store.View?.portfolio, LocalPlayerId, targetPlayerId)) return Block(ErrorCodes.WrongPhase);
+            if (Store.HasPending(SnipeRules.Use)) return CommandStatus.AlreadyPending;
+            Send(SnipeRules.Use, new CommandPayload { targetPlayerId = targetPlayerId }); return CommandStatus.Sent;
+        }
+        /// <summary>반토막!: 실시간 매매 중 전광판에서 고른 플레이어의 이번 턴 수익을 절반으로(턴당 한 번).</summary>
+        public CommandStatus UseHalve(string targetPlayerId)
+        {
+            if (!HasCurrentPlayerView || !HalveRules.CanTarget(Store.Public, Store.View?.portfolio, LocalPlayerId, targetPlayerId)) return Block(ErrorCodes.WrongPhase);
+            if (Store.HasPending(HalveRules.Use)) return CommandStatus.AlreadyPending;
+            Send(HalveRules.Use, new CommandPayload { targetPlayerId = targetPlayerId }); return CommandStatus.Sent;
+        }
+        /// <summary>뒤집기!: 실시간 매매 중 전광판에서 고른 플레이어를 몰래 노린다(턴당 한 번).</summary>
+        public CommandStatus UseReverse(string targetPlayerId)
+        {
+            if (!HasCurrentPlayerView || !ReverseRules.CanTarget(Store.Public, Store.View?.portfolio, LocalPlayerId, targetPlayerId)) return Block(ErrorCodes.WrongPhase);
+            if (Store.HasPending(ReverseRules.Use)) return CommandStatus.AlreadyPending;
+            Send(ReverseRules.Use, new CommandPayload { targetPlayerId = targetPlayerId }); return CommandStatus.Sent;
+        }
         public CommandStatus PassStockDraft()
         {
             if (!CanDraftShares()) return Block(ErrorCodes.WrongPhase);

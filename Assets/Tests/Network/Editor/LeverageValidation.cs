@@ -63,7 +63,7 @@ namespace BlackWhale.Tests
 
         private static void Catalog()
         {
-            Check(StockRules.Augments.Contains(LeverageRules.Id) && StockRules.Augments.Contains("LONG_TERM") && StockRules.Augments.Length == 8, "leverage is added next to long-term, eight augments");
+            Check(StockRules.Augments.Contains(LeverageRules.Id) && StockRules.Augments.Contains("LONG_TERM") && StockRules.Augments.Length == 11, "leverage is added next to long-term, eleven augments with 저격!·반토막!·뒤집기!");
             Check(StockRules.Name(LeverageRules.Id) == "풀베팅 (위험)" && StockRules.Description(LeverageRules.Id).Contains("4배"), "name and description");
             // 장기 투자의 힘(2배) + 풀베팅(4배 = 원래 + 3배 추가)
             var m = Line(41, 3000, false);

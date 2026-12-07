@@ -629,7 +629,7 @@ namespace BlackWhale.Tests
                 Check(p2Bps == -2500, "early cover before liquidation retains exact 2.5x loss at -25% (" + p2Bps + ")");
             }
             Check(StockRules.Augments.All(id => StockRules.Description(id).Length > 0 && StockRules.Category(id).Length > 0)
-                && StockRules.Augments.All(id => StockRules.Category(id) != "(공격)"), "all active augments are classified; no attack augment exists");
+                && StockRules.Augments.Where(id => StockRules.Category(id) == "(공격)").SequenceEqual(new[] { SnipeRules.Id, HalveRules.Id, ReverseRules.Id }), "all active augments are classified; attack augments are 저격!·반토막!·뒤집기!");
         }
 
         private static void SixTurns()
@@ -711,9 +711,9 @@ namespace BlackWhale.Tests
             bool rejected = false;
             try { BlackWhale.Network.RequestJsonValidator.Validate("{\"command\":{\"payload\":{\"shareOrders\":[{\"companyId\":\"AI\",\"targetShares\":1.5}]}}}"); } catch (FormatException) { rejected = true; }
             Check(rejected, "share count cannot be fractional or coerced by JSON decoding");
-            Check(StockRules.Augments.Length == 8 && StockRules.Augments.Contains("MAJOR_SHAREHOLDER")
+            Check(StockRules.Augments.Length == 11 && StockRules.Augments.Contains("MAJOR_SHAREHOLDER") && StockRules.Augments.Contains(SnipeRules.Id) && StockRules.Augments.Contains(HalveRules.Id) && StockRules.Augments.Contains(ReverseRules.Id)
                 && !StockRules.Augments.Contains("BIO_RESEARCH") && !StockRules.Augments.Contains("SPACE_PIONEER") && !StockRules.Augments.Contains("CONCENTRATION")
-                && StockRules.Augments.All(id => StockRules.Description(id).Length > 0), "all eight augments defined and classified");
+                && StockRules.Augments.All(id => StockRules.Description(id).Length > 0), "all eleven augments defined and classified");
         }
         private static void HiddenLossControl()
         {
