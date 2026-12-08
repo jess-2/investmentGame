@@ -400,7 +400,7 @@ namespace BlackWhale.Tests
         {
             var defaults = new StockVolatilitySettings();
             string[] companies = { "BANK", "FOOD", "AUTO", "AI", "BIO", "SPACE" };
-            int[] expected = { 200, 500, 700, 1500, 2000, 2500 };
+            int[] expected = { 200, 1000, 1000, 1500, 2000, 2500 };
             for (int i = 0; i < companies.Length; i++) Check(defaults.DailyLimitBps(companies[i]) == expected[i], "requested daily limit " + companies[i]);
             var library = StockPatternLibrary.CreateDefault();
             foreach (string company in companies) library.volatility.SetDailyLimitBps(company, 25);

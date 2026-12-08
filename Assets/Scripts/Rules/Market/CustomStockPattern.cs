@@ -211,7 +211,7 @@ namespace BlackWhale.Rules
             if (registeredVersion >= 3) return;
             int[] presets = { 3, 0, 1, 2 };
             string[] ids = { "builtin-rectangle", "builtin-m", "builtin-w", "builtin-flag" };
-            double[] stableDefaults = { 30, 15, 35, 20 };
+            double[] stableDefaults = { 30, 10, 40, 20 };
             var defaults = new List<CustomStockPattern>();
             for (int i = 0; i < presets.Length; i++)
                 if (registeredVersion < 1 && !patterns.Exists(p => p.id == ids[i]))

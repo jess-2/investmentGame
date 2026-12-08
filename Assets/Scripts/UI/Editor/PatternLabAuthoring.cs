@@ -224,6 +224,26 @@ namespace BlackWhale.UI.EditorTools
                 ClampedBpsRangeRow("추세 구간 누적 변동폭", ref cfg.bankTrendMinTotalBps, ref cfg.bankTrendMaxTotalBps, 1f, 60f);
             }
 
+            EditorGUILayout.Space(4);
+
+            // 5) 안정형(FOOD · AUTO) 상승 패턴·구간 강화 규칙
+            using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+            {
+                EditorGUILayout.LabelField("5. 안정형(FOOD · AUTO) 내부 상승 방향 확률", cardTitle);
+                EditorGUILayout.LabelField("FOOD · AUTO의 박스권 방향(상승/수평/하강), 끝단 반전, FLAG 상승 시작, DownUp 초반 전환(1~2일) 우대 확률을 조정합니다.", EditorStyles.wordWrappedMiniLabel);
+                float rectUp = EditorGUILayout.Slider("박스권 · 상승 방향 (%)", (float)cfg.stableRectUpPercent, 0f, 100f);
+                cfg.stableRectUpPercent = Math.Round(rectUp, 2);
+                float maxFlat = (float)Math.Max(0, 100 - cfg.stableRectUpPercent);
+                float rectFlat = EditorGUILayout.Slider("박스권 · 수평 방향 (%)", Mathf.Min((float)cfg.stableRectFlatPercent, maxFlat), 0f, maxFlat);
+                cfg.stableRectFlatPercent = Math.Round(rectFlat, 2);
+                double rectDown = Math.Round(Math.Max(0, 100 - cfg.stableRectUpPercent - cfg.stableRectFlatPercent), 2);
+                EditorGUILayout.LabelField($"박스권 · 하강 방향 (자동): {rectDown:0.##}%", EditorStyles.miniLabel);
+                cfg.stableRectUpReversalPercent = Math.Round(EditorGUILayout.Slider("박스권 · 상승 끝 급락 반전 (%)", (float)cfg.stableRectUpReversalPercent, 0f, 100f), 2);
+                cfg.stableRectDownReversalPercent = Math.Round(EditorGUILayout.Slider("박스권 · 하강 끝 급등 반전 (%)", (float)cfg.stableRectDownReversalPercent, 0f, 100f), 2);
+                cfg.stableFlagUpStartPercent = Math.Round(EditorGUILayout.Slider("FLAG · 상승 시작 확률 (%)", (float)cfg.stableFlagUpStartPercent, 0f, 100f), 2);
+                cfg.stableDownUpEarlySplitPercent = Math.Round(EditorGUILayout.Slider("DownUp · 1~2일 초반 전환 우대 (%)", (float)cfg.stableDownUpEarlySplitPercent, 0f, 100f), 2);
+            }
+
             if (EditorGUI.EndChangeCheck())
             {
                 volatilityMessage = "변경한 변동폭·규칙이 미리보기에 반영되었습니다. '저장'을 눌러야 새 게임부터 적용됩니다.";

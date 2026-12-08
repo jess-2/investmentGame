@@ -9,7 +9,7 @@ namespace BlackWhale.Rules
     [Serializable]
     public sealed class BasePatternSettings
     {
-        public const int CurrentRulesVersion = 2;
+        public const int CurrentRulesVersion = 3;
         public int rulesVersion = CurrentRulesVersion;
 
         public double surgeMultiplier = 3;
@@ -55,6 +55,14 @@ namespace BlackWhale.Rules
         public int bankTrendMinTotalBps = 800;
         public int bankTrendMaxTotalBps = 1400;
 
+        // 안정형(FOOD · AUTO) 상승 패턴/구간 강화 규칙 (2안)
+        public double stableRectUpPercent = 50;
+        public double stableRectFlatPercent = 30;
+        public double stableRectUpReversalPercent = 15;
+        public double stableRectDownReversalPercent = 30;
+        public double stableFlagUpStartPercent = 65;
+        public double stableDownUpEarlySplitPercent = 65;
+
         public List<HiddenPatternProbabilities> hiddenProbabilities = new List<HiddenPatternProbabilities>();
 
         public int HiddenEndDay => Math.Min(30, Math.Max(hiddenStartDay, hiddenStartDay + hiddenLength - 1));
@@ -72,8 +80,22 @@ namespace BlackWhale.Rules
             if (rulesVersion < 2)
             {
                 ResetBankRulesToDefault();
+            }
+            if (rulesVersion < 3)
+            {
+                ResetStableTrendRulesToDefault();
                 rulesVersion = CurrentRulesVersion;
             }
+        }
+
+        public void ResetStableTrendRulesToDefault()
+        {
+            stableRectUpPercent = 50;
+            stableRectFlatPercent = 30;
+            stableRectUpReversalPercent = 15;
+            stableRectDownReversalPercent = 30;
+            stableFlagUpStartPercent = 65;
+            stableDownUpEarlySplitPercent = 65;
         }
 
         public void ResetBankRulesToDefault()
@@ -121,6 +143,7 @@ namespace BlackWhale.Rules
             stableSplitMinDays = 1;
             stableSplitMaxDays = 4;
             ResetBankRulesToDefault();
+            ResetStableTrendRulesToDefault();
         }
 
         public HiddenPatternProbabilities HiddenFor(string company)
@@ -185,6 +208,12 @@ namespace BlackWhale.Rules
             CheckRange(bankFlatWaveMaxBps, bankFlatWaveMinBps, 500, "BANK 횡보 최대 잔파동은 최소 잔파동~5%p입니다.");
             CheckRange(bankTrendMinTotalBps, 100, 5000, "BANK 추세 최소 누적폭은 1~50%p입니다.");
             CheckRange(bankTrendMaxTotalBps, bankTrendMinTotalBps, 6000, "BANK 추세 최대 누적폭은 최소 누적폭~60%p입니다.");
+            CheckRange(stableRectUpPercent, 0, 100, "FOOD/AUTO 박스권 상승 확률은 0~100%입니다.");
+            CheckRange(stableRectFlatPercent, 0, 100 - stableRectUpPercent, "FOOD/AUTO 박스권 상승+수평 확률 합은 100% 이하여야 합니다.");
+            CheckRange(stableRectUpReversalPercent, 0, 100, "FOOD/AUTO 상승 박스권 급락 반전 확률은 0~100%입니다.");
+            CheckRange(stableRectDownReversalPercent, 0, 100, "FOOD/AUTO 하강 박스권 급등 반전 확률은 0~100%입니다.");
+            CheckRange(stableFlagUpStartPercent, 0, 100, "FOOD/AUTO FLAG 상승 시작 확률은 0~100%입니다.");
+            CheckRange(stableDownUpEarlySplitPercent, 0, 100, "FOOD/AUTO DownUp 초반 전환(1~2일) 우대 확률은 0~100%입니다.");
 
             var copy = new BasePatternSettings
             {
@@ -225,7 +254,13 @@ namespace BlackWhale.Rules
                 bankFlatWaveMinBps = bankFlatWaveMinBps,
                 bankFlatWaveMaxBps = bankFlatWaveMaxBps,
                 bankTrendMinTotalBps = bankTrendMinTotalBps,
-                bankTrendMaxTotalBps = bankTrendMaxTotalBps
+                bankTrendMaxTotalBps = bankTrendMaxTotalBps,
+                stableRectUpPercent = stableRectUpPercent,
+                stableRectFlatPercent = stableRectFlatPercent,
+                stableRectUpReversalPercent = stableRectUpReversalPercent,
+                stableRectDownReversalPercent = stableRectDownReversalPercent,
+                stableFlagUpStartPercent = stableFlagUpStartPercent,
+                stableDownUpEarlySplitPercent = stableDownUpEarlySplitPercent
             };
             foreach (var entry in hiddenProbabilities ?? new List<HiddenPatternProbabilities>())
             {
@@ -242,7 +277,7 @@ namespace BlackWhale.Rules
     public sealed class HiddenPatternProbabilities
     {
         public string companyId = "AI";
-        public double upDown = 40, downUp = 60, decline = 60, lightning = 10, crash = 30;
+        public double upDown = 30, downUp = 70, decline = 60, lightning = 10, crash = 30;
         public HiddenPatternKind[] Kinds => companyId == "BANK" ? new[] { HiddenPatternKind.None }
             : companyId == "FOOD" || companyId == "AUTO" ? new[] { HiddenPatternKind.UpDown, HiddenPatternKind.DownUp }
             : new[] { HiddenPatternKind.Decline, HiddenPatternKind.Lightning, HiddenPatternKind.Crash };
@@ -532,8 +567,18 @@ namespace BlackWhale.Rules
             }
             else if (shape == BasePatternShape.Rectangle)
             {
+                bool stableCompany = company == "AUTO" || company == "FOOD";
                 converging = random.Next(2) == 0;
-                direction = random.Next(-1, 2);
+                if (stableCompany)
+                {
+                    double dirRoll = random.Next(1000000) / 10000d;
+                    direction = dirRoll < settings.stableRectUpPercent ? 1
+                        : dirRoll < settings.stableRectUpPercent + settings.stableRectFlatPercent ? 0 : -1;
+                }
+                else
+                {
+                    direction = random.Next(-1, 2);
+                }
                 int maxVertsByDuration = Math.Max(2, duration / Math.Max(1, settings.rectMinSegmentDays) + 1);
                 int rectMinV = Math.Min(settings.rectMinVertices, maxVertsByDuration);
                 int rectMaxV = Math.Max(rectMinV, Math.Min(settings.rectMaxVertices, maxVertsByDuration));
@@ -541,8 +586,10 @@ namespace BlackWhale.Rules
                 int maxRevByDuration = Math.Max(0, duration - (count - 1) * settings.rectMinSegmentDays);
                 int revMin = Math.Min(settings.rectMinReversalDays, maxRevByDuration);
                 int revMax = Math.Max(revMin, Math.Min(settings.rectMaxReversalDays, maxRevByDuration));
-                int reversalDays = direction != 0 && company != "BANK" && revMax > 0 && random.Next(100) <
-                    (company == "AUTO" || company == "FOOD" ? 20 : 50)
+                double reversalChance = stableCompany
+                    ? (direction > 0 ? settings.stableRectUpReversalPercent : settings.stableRectDownReversalPercent)
+                    : 50;
+                int reversalDays = direction != 0 && company != "BANK" && revMax > 0 && (random.Next(1000000) / 10000d) < reversalChance
                     ? (revMin == revMax ? revMin : random.Next(revMin, revMax + 1)) : 0;
                 reversed = reversalDays > 0;
                 int body = Math.Max(count - 1, duration - reversalDays);
@@ -569,7 +616,10 @@ namespace BlackWhale.Rules
                 for (int i = 0; i < surges.Length; i++) surges[i] = random.Next(flagMinS, flagMaxS + 1);
                 for (int i = 0; i < plateaus.Length; i++) plateaus[i] = random.Next(flagMinP, flagMaxP + 1);
                 FitFlagDurations(duration, plateaus, surges, flagMinP, flagMaxP, flagMinS, flagMaxS);
-                int day = start, sign = random.Next(2) == 0 ? -1 : 1;
+                int day = start;
+                int sign = (company == "AUTO" || company == "FOOD")
+                    ? ((random.Next(1000000) / 10000d < settings.stableFlagUpStartPercent) ? 1 : -1)
+                    : (random.Next(2) == 0 ? -1 : 1);
                 for (int i = 0; i <= flags; i++)
                 {
                     for (int j = 0; j < surges[i]; j++) { values[day + 1] = values[day] + sign * surge; day++; }
@@ -599,14 +649,35 @@ namespace BlackWhale.Rules
             }
             else if (hidden == HiddenPatternKind.StableReversal || hidden == HiddenPatternKind.UpDown || hidden == HiddenPatternKind.DownUp)
             {
-                int maxSplit = Math.Max(1, hiddenLen - 1);
-                int splitMin = Math.Min(settings.stableSplitMinDays, maxSplit);
-                int splitMax = Math.Max(splitMin, Math.Min(settings.stableSplitMaxDays, maxSplit));
-                int split = splitMin == splitMax ? splitMin : random.Next(splitMin, splitMax + 1);
                 int sign = random.Next(1000000) / 10000d < settings.HiddenFor(company).downUp ? -1 : 1;
                 if (hidden == HiddenPatternKind.UpDown) sign = 1;
                 else if (hidden == HiddenPatternKind.DownUp) sign = -1;
                 hidden = sign > 0 ? HiddenPatternKind.UpDown : HiddenPatternKind.DownUp;
+                int maxSplit = Math.Max(1, hiddenLen - 1);
+                int splitMin = Math.Min(settings.stableSplitMinDays, maxSplit);
+                int splitMax = Math.Max(splitMin, Math.Min(settings.stableSplitMaxDays, maxSplit));
+                int split;
+                if (splitMin == splitMax)
+                {
+                    split = splitMin;
+                }
+                else if ((company == "FOOD" || company == "AUTO") && hidden == HiddenPatternKind.DownUp)
+                {
+                    int earlyMax = Math.Min(2, splitMax);
+                    if (splitMin <= earlyMax && earlyMax < splitMax)
+                    {
+                        bool pickEarly = (random.Next(1000000) / 10000d) < settings.stableDownUpEarlySplitPercent;
+                        split = pickEarly ? random.Next(splitMin, earlyMax + 1) : random.Next(earlyMax + 1, splitMax + 1);
+                    }
+                    else
+                    {
+                        split = random.Next(splitMin, splitMax + 1);
+                    }
+                }
+                else
+                {
+                    split = random.Next(splitMin, splitMax + 1);
+                }
                 int reversalMove = company == "FOOD" || company == "AUTO"
                     ? (int)Math.Round(limit * settings.stableHiddenMultiplier, MidpointRounding.AwayFromZero) : 0;
                 for (int i = 0; i < hiddenLen; i++)

@@ -65,6 +65,110 @@ namespace BlackWhale.UI.Tests
         }
 
         [Test]
+        public void PositionStreakRampsByConsecutiveProfitOrLossDaysSinceEntry()
+        {
+            // 진입일(0일차, 평단 0) 이후 연속 수익 상승: +1 -> +2 -> +3 -> +4(상한)
+            int?[] rising = { 0, 150, 320, 540, 800, 1100 };
+            Assert.AreEqual(0, StockSystemPage.ComputePositionStreak(rising, processedDay: 0, activeShares: 5, entryDay: 0, averageEntryBps: 0));
+            Assert.AreEqual(1, StockSystemPage.ComputePositionStreak(rising, processedDay: 1, activeShares: 5, entryDay: 0, averageEntryBps: 0));
+            Assert.AreEqual(2, StockSystemPage.ComputePositionStreak(rising, processedDay: 2, activeShares: 5, entryDay: 0, averageEntryBps: 0));
+            Assert.AreEqual(3, StockSystemPage.ComputePositionStreak(rising, processedDay: 3, activeShares: 5, entryDay: 0, averageEntryBps: 0));
+            Assert.AreEqual(StockSystemPage.MaxStreakLevel, StockSystemPage.ComputePositionStreak(rising, processedDay: 4, activeShares: 5, entryDay: 0, averageEntryBps: 0));
+            Assert.AreEqual(StockSystemPage.MaxStreakLevel, StockSystemPage.ComputePositionStreak(rising, processedDay: 5, activeShares: 5, entryDay: 0, averageEntryBps: 0));
+
+            // 미보유(0주)면 즉시 0
+            Assert.AreEqual(0, StockSystemPage.ComputePositionStreak(rising, processedDay: 4, activeShares: 0, entryDay: 0, averageEntryBps: 0));
+
+            // 진입일(2일차, 평단 +320) 이후 연속 손실 하락: -1 -> -2 -> -3
+            int?[] falling = { 0, 150, 320, 200, 50, -100 };
+            Assert.AreEqual(-1, StockSystemPage.ComputePositionStreak(falling, processedDay: 3, activeShares: 3, entryDay: 2, averageEntryBps: 320));
+            Assert.AreEqual(-2, StockSystemPage.ComputePositionStreak(falling, processedDay: 4, activeShares: 3, entryDay: 2, averageEntryBps: 320));
+            Assert.AreEqual(-3, StockSystemPage.ComputePositionStreak(falling, processedDay: 5, activeShares: 3, entryDay: 2, averageEntryBps: 320));
+
+            // 숏 포지션(하락장 탐색기, activeShares < 0): 주가 하락이 연속 수익(+)
+            Assert.AreEqual(1, StockSystemPage.ComputePositionStreak(falling, processedDay: 3, activeShares: -5, entryDay: 2, averageEntryBps: 320));
+            Assert.AreEqual(2, StockSystemPage.ComputePositionStreak(falling, processedDay: 4, activeShares: -5, entryDay: 2, averageEntryBps: 320));
+            Assert.AreEqual(3, StockSystemPage.ComputePositionStreak(falling, processedDay: 5, activeShares: -5, entryDay: 2, averageEntryBps: 320));
+
+            // 수익 중 소폭 눌림(여전히 진입가 위)은 빨강으로 뒤집히지 않고 강도만 완만히 낮춤
+            int?[] pullback = { 0, 200, 500, 400, 650 };
+            Assert.AreEqual(2, StockSystemPage.ComputePositionStreak(pullback, processedDay: 2, activeShares: 4, entryDay: 0, averageEntryBps: 0));
+            Assert.AreEqual(1, StockSystemPage.ComputePositionStreak(pullback, processedDay: 3, activeShares: 4, entryDay: 0, averageEntryBps: 0));
+            Assert.AreEqual(2, StockSystemPage.ComputePositionStreak(pullback, processedDay: 4, activeShares: 4, entryDay: 0, averageEntryBps: 0));
+        }
+
+        [Test]
+        public void CardStreakFxIntensifiesBorderWithoutShakingCard()
+        {
+            var canvas = new GameObject("CardStreakFxTest", typeof(RectTransform), typeof(Canvas));
+            try
+            {
+                var card = UiKit.Panel((RectTransform)canvas.transform, "ShareCardBackground", Palette.Card, rounded: true).rectTransform;
+                card.anchoredPosition = new Vector2(120f, -80f);
+                var fx = CardStreakFx.Attach(card, "AI");
+
+                Assert.IsFalse(fx.IsActive);
+                fx.SetStreak(1, triggerStepAction: true);
+                Assert.IsTrue(fx.IsActive);
+                float alpha1 = fx.BorderAlpha;
+                float glow1 = fx.GlowAlpha;
+                Assert.IsFalse(fx.GlintActive, "1단계는 깔끔한 기본 테두리");
+
+                fx.SetStreak(3, triggerStepAction: true);
+                Assert.Greater(fx.BorderAlpha, alpha1, "연속 수익이 쌓일수록 테두리가 선명해집니다");
+                Assert.Greater(fx.GlowAlpha, glow1, "연속 수익이 쌓일수록 글로우가 강해집니다");
+                Assert.IsTrue(fx.GlintActive, "2연속 이상부터 테두리 글린트 모션 활성");
+                Assert.AreEqual(new Vector2(120f, -80f), card.anchoredPosition, "카드 위치 흔들림 없음");
+
+                fx.SetStreak(-4, triggerStepAction: true);
+                Assert.AreEqual(-4, fx.Streak);
+                Assert.IsTrue(fx.GlintActive);
+                Assert.AreEqual(new Vector2(120f, -80f), card.anchoredPosition, "연속 손실에서도 카드 위치 흔들림 없음");
+
+                fx.SetStreak(0, triggerStepAction: false);
+                Assert.IsFalse(fx.IsActive);
+
+                // +20% 이상: 황금빛 테두리 활성(코인 낙하는 아직 미발동)
+                fx.SetState(streak: 2, liveReturnBps: 2100, holdingActive: true, triggerStepAction: true);
+                Assert.IsTrue(fx.IsGoldActive, "+20% 이상이면 황금빛 테두리 활성");
+                Assert.IsFalse(fx.IsCoinRainPlaying, "+40% 미만에서는 코인 낙하 미발동");
+                Assert.IsFalse(fx.IsTearActive);
+                Assert.Greater(fx.BorderColor.r, 0.9f, "황금빛 테두리는 높은 R 채널을 가집니다");
+                Assert.Greater(fx.BorderColor.g, 0.7f, "황금빛 테두리는 높은 G 채널을 가집니다");
+
+                // +40% 이상: 1초 동안 코인 낙하 발동 + 황금빛 테두리 유지
+                fx.SetState(streak: 3, liveReturnBps: 4200, holdingActive: true, triggerStepAction: true);
+                Assert.IsTrue(fx.IsGoldActive);
+                Assert.IsTrue(fx.IsCoinRainPlaying, "+40% 이상이면 1초 코인 낙하 발동");
+                Assert.IsNotNull(card.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == "CoinRainBurst"));
+
+                // -20% 이하: 눈물 이모티콘 활성(벼락은 아직 미발동)
+                fx.SetState(streak: -2, liveReturnBps: -2200, holdingActive: true, triggerStepAction: true);
+                Assert.IsFalse(fx.IsGoldActive);
+                Assert.IsTrue(fx.IsTearActive, "-20% 이하이면 눈물 이모티콘 활성");
+                Assert.IsFalse(fx.IsLightningPlaying, "-40% 미만 손실에서는 벼락 미발동");
+                var tearEmote = card.GetComponentsInChildren<Transform>(true).Single(t => t.name == "LossTearEmote");
+                Assert.IsTrue(tearEmote.gameObject.activeSelf);
+
+                // -40% 이하: 벼락 효과 발동 + 눈물 유지 + 카드 위치 흔들림 없음
+                fx.SetState(streak: -4, liveReturnBps: -4300, holdingActive: true, triggerStepAction: true);
+                Assert.IsTrue(fx.IsTearActive);
+                Assert.IsTrue(fx.IsLightningPlaying, "-40% 이하이면 벼락 효과 발동");
+                Assert.IsNotNull(card.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == "LightningStrikeBurst"));
+                Assert.AreEqual(new Vector2(120f, -80f), card.anchoredPosition, "벼락 시에도 카드 위치 흔들림 없음");
+
+                // 전량 청산 시 모든 효과 즉시 해제
+                fx.SetState(streak: 0, liveReturnBps: 0, holdingActive: false, triggerStepAction: false);
+                Assert.IsFalse(fx.IsActive);
+                Assert.IsFalse(fx.IsGoldActive);
+                Assert.IsFalse(fx.IsTearActive);
+                Assert.IsFalse(fx.IsCoinRainPlaying);
+                Assert.IsFalse(fx.IsLightningPlaying);
+            }
+            finally { UnityEngine.Object.DestroyImmediate(canvas); }
+        }
+
+        [Test]
         public void AugmentLabGroupsAugmentsByCategoryHierarchyWithoutItemCategory()
         {
             var canvas = new GameObject("AugmentLabCategoryTest", typeof(RectTransform), typeof(Canvas));
