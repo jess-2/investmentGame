@@ -999,6 +999,9 @@ namespace BlackWhale.UI.View
         }
         private static string AttackName(string id) => id == HalveRules.Id ? "반토막" : id == ReverseRules.Id ? "뒤집기" : "저격";
 
+        /// <summary>전광판에서 특정 플레이어 칸의 RectTransform을 찾는다(튜토리얼 강조용).</summary>
+        public RectTransform RankSlotRect(string playerId) => _slots.FirstOrDefault(s => s.PlayerId == playerId)?.Rect;
+
         /// <summary>전광판 칸 클릭: 저격류 증강을 쓸 수 있으면 첫 클릭은 조준(3초), 같은 칸을 한 번 더 누르면 발사.</summary>
         public void OnRankSlotClicked(string playerId)
         {

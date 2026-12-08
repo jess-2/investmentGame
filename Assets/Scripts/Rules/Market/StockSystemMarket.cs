@@ -64,7 +64,11 @@ namespace BlackWhale.Rules
         }
         private readonly Dictionary<string, StockPlayer> stockPlayers = new Dictionary<string, StockPlayer>();
         private readonly Dictionary<int, Dictionary<string, Dictionary<string, int>>> stockHistory = new Dictionary<int, Dictionary<string, Dictionary<string, int>>>();
+        private readonly Dictionary<(int Turn, string PlayerId), (string AugmentId, int SlotIndex)> pinnedCandidates = new Dictionary<(int, string), (string, int)>();
         private int stockSeed;
+        /// <summary>튜토리얼 등 특정 턴의 증강 후보 슬롯에 지정 증강을 고정 배치합니다.</summary>
+        public void PinAugmentCandidate(int targetTurn, string playerId, string augmentId, int slotIndex = 1)
+            => pinnedCandidates[(targetTurn, playerId)] = (augmentId, slotIndex);
         private static StockPlayer CopyStockPlayer(StockPlayer original)
         {
             var copy = new StockPlayer { Chosen = original.Chosen, PriorityUsed = original.PriorityUsed, Focus = original.Focus,
@@ -534,6 +538,21 @@ namespace BlackWhale.Rules
                 p.Candidates = shuffled.Take(3).ToArray();
                 if (LeverageRules.Preview && turn == 1) // [실험] 녹화용: 풀베팅을 맨 앞 후보로(시간 초과 자동 선택도 이것)
                     p.Candidates = new[] { LeverageRules.Id }.Concat(p.Candidates.Where(c => c != LeverageRules.Id)).Take(3).ToArray();
+                if (pinnedCandidates.TryGetValue((turn, id), out var pinned) && !string.IsNullOrEmpty(pinned.AugmentId) && p.Candidates.Length > 0)
+                {
+                    int targetSlot = Math.Max(0, Math.Min(p.Candidates.Length - 1, pinned.SlotIndex));
+                    int existing = Array.IndexOf(p.Candidates, pinned.AugmentId);
+                    if (existing >= 0 && existing != targetSlot)
+                    {
+                        string swap = p.Candidates[targetSlot];
+                        p.Candidates[targetSlot] = p.Candidates[existing];
+                        p.Candidates[existing] = swap;
+                    }
+                    else if (existing < 0)
+                    {
+                        p.Candidates[targetSlot] = pinned.AugmentId;
+                    }
+                }
                 p.CandidateDeck = shuffled.Where(a => !p.Candidates.Contains(a)).ToArray();
                 p.CandidateRerolled = new bool[p.Candidates.Length];
                 p.Chosen = false;

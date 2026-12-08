@@ -19,7 +19,7 @@ namespace BlackWhale.Shared
         public const string Position = "SET_STOCK_POSITION";
         public const string Trade = "DRAFT_SHARES", Pass = "PASS_DRAFT", Choose = "CHOOSE_AUGMENT", Priority = "USE_DRAFT_PRIORITY";
         public const string Reroll = "REROLL_AUGMENT";
-        public const string RiskCategory = "(위험)", LongTermCategory = "(장기)", DiversifyCategory = "(분산)", ItemCategory = "(아이템)", AttackCategory = "(공격)";
+        public const string RiskCategory = "(위험)", LongTermCategory = "(장기)", DiversifyCategory = "(분산)", AttackCategory = "(공격)";
         public static readonly string[] Augments = { "MAJOR_SHAREHOLDER", "DIVERSIFY", "LONG_TERM", "HIDDEN_LOSS_CONTROL", "STEADY_BUY", "HOLD_TO_END", "DOWNTURN_EXPLORER", LeverageRules.Id, SnipeRules.Id, HalveRules.Id, ReverseRules.Id };
         private static readonly Dictionary<string, string> _nameOverrides = new Dictionary<string, string>();
         private static readonly Dictionary<string, string> _descOverrides = new Dictionary<string, string>();
