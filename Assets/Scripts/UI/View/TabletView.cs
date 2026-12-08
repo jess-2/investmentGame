@@ -415,6 +415,7 @@ namespace BlackWhale.UI.View
             _investmentPage.OpenStockPlan = id => { _zoomFromTrade = true; ShowPage(1); _infoPage.OpenCompany(id); };
             // 증강 선택 중 차트 보기: 차트 창으로 넘어가고, 차트 창 아래 버튼으로 증강 선택에 돌아온다.
             _investmentPage.ShowChart = () => ShowPage(1);
+            _investmentPage.ShowAlertBanner = ShowBannerAlways;
             _augmentBack = UiKit.Button(info, "◀ 증강 선택으로 돌아가기", 13, Palette.Accent, Color.white, () => ShowPage(0));
             _augmentBack.name = "AugmentBackFromChart";
             UiKit.Place((RectTransform)_augmentBack.transform, new Vector2(.5f, 0), new Vector2(.5f, 0), new Vector2(0, 6), new Vector2(230, 34));

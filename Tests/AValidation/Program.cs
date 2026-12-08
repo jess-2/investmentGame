@@ -59,6 +59,11 @@ internal static class Program
                 foreach (string check in DrawValidation.Run()) Console.WriteLine("PASS " + check);
                 return 0;
             }
+            if (args.Contains("--stock-only"))
+            {
+                foreach (string check in StockSystemValidation.Run()) Console.WriteLine("PASS " + check);
+                return 0;
+            }
             if (args.Contains("--patterns-only"))
             {
                 foreach (string check in StockPatternValidation.Run().Concat(StockSystemValidation.Run())) Console.WriteLine("PASS " + check);

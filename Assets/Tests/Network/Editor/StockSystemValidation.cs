@@ -7,6 +7,7 @@ using BlackWhale.Flow;
 using BlackWhale.Rules;
 using BlackWhale.Rules.Information;
 using BlackWhale.Shared;
+using BlackWhale.UI.Presentation;
 using BlackWhale.UI.State;
 
 namespace BlackWhale.Tests
@@ -92,6 +93,7 @@ namespace BlackWhale.Tests
             run("private-analysis-public-portfolio-copy-and-json-integers", Copies);
             run("classified-augment-effects-information-ledger-and-cumulative-holding-boundaries", Effects);
             run("host-lobby-kick-removes-player-frees-slot-and-preserves-reason", LobbyKick);
+            run("chart-alarm-start-end-single-day-dedup-and-reconnect", ChartAlarm);
             return names.ToArray();
         }
         public static string[] RunAugments()
@@ -1109,6 +1111,64 @@ namespace BlackWhale.Tests
             store.Apply(new ServerMessage { type = "ROOM_ENDED", errorCode = ErrorCodes.Kicked });
             store.Apply(new ServerMessage { type = "DISCONNECTED", errorCode = "HOST_DISCONNECTED" });
             Check(store.EndReason == ErrorCodes.Kicked, "subsequent socket disconnect does not overwrite KICKED reason");
+        }
+
+        private static void ChartAlarm()
+        {
+            var plans = new TradePlanBook { EntryAtOpen = true };
+            plans.BeginTurn(1);
+            Check(plans.TryAddInterval("AI", 5, 12) == "", "save range alarm 5->12");
+            Check(plans.TryAddInterval("FOOD", 5, 5) == "", "save single-day alarm 5");
+            Check(plans.TryAddInterval("AUTO", 0, 8) == "", "save day-0 range alarm 0->8");
+
+            var state = new PublicState { turn = 1, stockSystem = true, phase = Protocol.Investment };
+            var view = new PlayerView { turn = 1, portfolio = new PortfolioState { processedDay = 0 } };
+            var tracker = new ChartAlarmTracker();
+
+            // Day 0 start alarm fires immediately upon entering INVESTMENT
+            var day0 = tracker.Evaluate(state, view, plans, null);
+            Check(day0.Count == 1 && day0[0].CompanyId == "AUTO" && day0[0].Day == 0 && day0[0].Kind == ChartAlarmKind.Start,
+                "day 0 start alarm fires when trading begins");
+            // Same day refresh does not double-fire
+            Check(tracker.Evaluate(state, view, plans, null).Count == 0, "same day does not duplicate alarm");
+
+            // Days 1..4 silent
+            for (int d = 1; d <= 4; d++)
+            {
+                view.portfolio.processedDay = d;
+                Check(tracker.Evaluate(state, view, plans, null).Count == 0, "no alarm on day " + d);
+            }
+
+            // Day 5: AI Start + FOOD Single together
+            view.portfolio.processedDay = 5;
+            var day5 = tracker.Evaluate(state, view, plans, null);
+            Check(day5.Count == 2, "two companies fire on day 5");
+            Check(day5.Any(h => h.CompanyId == "AI" && h.Kind == ChartAlarmKind.Start && h.CardTag == "★ 5일 알람 시작"), "AI start tag");
+            Check(day5.Any(h => h.CompanyId == "FOOD" && h.Kind == ChartAlarmKind.Single && h.CardTag == "★ 5일 알람"), "FOOD single tag");
+            string banner = ChartAlarmTracker.FormatBanner(day5);
+            Check(banner.Contains("AI") && banner.Contains("FOOD") && banner.Contains("5일"), "banner combines same-day hits");
+
+            // Paused skips alarm until unpaused
+            state.paused = true;
+            view.portfolio.processedDay = 8;
+            Check(tracker.Evaluate(state, view, plans, null).Count == 0, "paused does not fire alarms");
+            state.paused = false;
+            var day8 = tracker.Evaluate(state, view, plans, null);
+            Check(day8.Count == 1 && day8[0].CompanyId == "AUTO" && day8[0].Kind == ChartAlarmKind.End && day8[0].CardTag == "★ 8일 알람 종료",
+                "AUTO end alarm fires once unpaused");
+
+            // Mid-turn reconnect at day 10 should NOT replay day 0/5/8 alarms, only fire upcoming day 12
+            var reconnected = new ChartAlarmTracker();
+            view.portfolio.processedDay = 10;
+            Check(reconnected.Evaluate(state, view, plans, null).Count == 0, "mid-turn reconnect does not replay past alarms");
+            view.portfolio.processedDay = 12;
+            var day12 = reconnected.Evaluate(state, view, plans, null);
+            Check(day12.Count == 1 && day12[0].CompanyId == "AI" && day12[0].Kind == ChartAlarmKind.End,
+                "reconnected client still fires upcoming end alarm on day 12");
+
+            // Leaving INVESTMENT resets tracker cleanly
+            state.phase = Protocol.Reveal;
+            Check(reconnected.Evaluate(state, view, plans, null).Count == 0, "non-investment phase resets tracker");
         }
     }
 }

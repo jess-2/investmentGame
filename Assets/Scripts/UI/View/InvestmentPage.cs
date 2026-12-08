@@ -26,6 +26,8 @@ namespace BlackWhale.UI.View
         public System.Action<string> OpenStockPlan;
         /// <summary>증강 선택 화면의 '차트 보기' 버튼.</summary>
         public System.Action ShowChart;
+        /// <summary>차트 알람 등 상단에 띄울 짧은 알림 배너.</summary>
+        public System.Action<string> ShowAlertBanner;
 
         private InvestmentDraft _draft;
         private int _draftTurn = -1;
@@ -132,7 +134,12 @@ namespace BlackWhale.UI.View
 
             _body = UiKit.Rect(page, "Body");
             UiKit.Stretch(_body, 0, 34, 0, 0);
-            _stockPage = new StockSystemPage(_body, _c) { OpenPlan = id => OpenStockPlan?.Invoke(id), ShowChart = () => ShowChart?.Invoke() };
+            _stockPage = new StockSystemPage(_body, _c)
+            {
+                OpenPlan = id => OpenStockPlan?.Invoke(id),
+                ShowChart = () => ShowChart?.Invoke(),
+                ShowAlertBanner = message => ShowAlertBanner?.Invoke(message)
+            };
         }
 
         public void Refresh()

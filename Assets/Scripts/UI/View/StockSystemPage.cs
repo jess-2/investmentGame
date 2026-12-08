@@ -14,6 +14,7 @@ namespace BlackWhale.UI.View
     {
         public const float LiveTradeFadeSeconds = 1f;
         public const int MaxStreakLevel = 4;
+        private static readonly Color AlarmAccent = new Color32(0xFF, 0xC8, 0x33, 0xFF);
 
         /// <summary>
         /// 진입일 이후 마감된 날들을 기준으로 연속 수익(+) 또는 연속 손실(-) 단계(-MaxStreakLevel ~ +MaxStreakLevel)를 계산한다.
@@ -148,8 +149,10 @@ namespace BlackWhale.UI.View
             public Text LeverageText;
             public float LeverageArmedUntil;
             public CardStreakFx StreakFx;        // 진입 이후 연속 수익·손실 카드 테두리 하이라이팅
+            public AlarmFlashFx AlarmFx;         // 차트 알람 도달 시 카드 테두리 황금빛 반짝임
             public int LastStreakDay = -1;
         }
+        private readonly ChartAlarmTracker alarmTracker = new ChartAlarmTracker();
         // 연출(D): 현재 차례 시간 막대·긴박감·내 차례 알림
         private Image currentBar;
         private UrgencyEdges urgency;
@@ -167,6 +170,8 @@ namespace BlackWhale.UI.View
         private Text summary;
         private Button finish;
         public Action<string> OpenPlan;
+        /// <summary>차트 알람 등 즉시 상단에 띄울 짧은 알림 배너.</summary>
+        public Action<string> ShowAlertBanner;
         public StockSystemPage(RectTransform parent, GameClientController controller) { root = parent; this.controller = controller; }
         private PublicState State => controller.Store.Public;
         private PortfolioState Portfolio => controller.Store.View?.portfolio;
@@ -365,6 +370,7 @@ namespace BlackWhale.UI.View
             card.Frame = panel.gameObject.AddComponent<Outline>();
             card.Frame.effectColor = Palette.Accent; card.Frame.effectDistance = new Vector2(3, -3); card.Frame.enabled = false;
             card.StreakFx = CardStreakFx.Attach(r, id);
+            card.AlarmFx = AlarmFlashFx.Attach(r);
             card.TradableDot = UiKit.Panel(r, "TradableDot_" + id, Color.white);
             card.TradableDot.sprite = UiKit.Pill; card.TradableDot.type = Image.Type.Simple; card.TradableDot.preserveAspect = true;
             UiKit.Place(card.TradableDot.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(6, -12), new Vector2(8, 8));
@@ -382,11 +388,13 @@ namespace BlackWhale.UI.View
             if (id == "BANK") { if (State.phase == Protocol.Selection) BuildBankSlots(r, card); return; }
             if (State.phase == Protocol.Investment)
             {
-                // 실시간 매매 중 20/20주 매진 시 차트 위에 쾅 찍히는 매진 도장
-                var stampBox = UiKit.Panel(r, "LiveSoldOut_" + id, new Color32(0x7F, 0x1D, 0x1D, 0xCC), rounded: true);
+                // 실시간 매매 중 20/20주 매진 시 차트 위에 표시되는 반투명 매진 도장(뒤쪽 차트가 비쳐 보이도록 옅게 처리)
+                var stampBox = UiKit.Panel(r, "LiveSoldOut_" + id, new Color32(0x7F, 0x1D, 0x1D, 0x4C), rounded: true);
+                stampBox.raycastTarget = false;
                 UiKit.Place(stampBox.rectTransform, new Vector2(.5f, .5f), new Vector2(.5f, .5f), new Vector2(0, 14), new Vector2(96, 30));
                 stampBox.rectTransform.localEulerAngles = new Vector3(0, 0, -7f);
-                card.LiveStamp = UiKit.Label(stampBox.transform, "매진", 15, new Color32(0xFE, 0xE2, 0xE2, 0xFF), TextAnchor.MiddleCenter, FontStyle.Bold);
+                card.LiveStamp = UiKit.Label(stampBox.transform, "매진", 15, new Color32(0xFE, 0xE2, 0xE2, 0x8C), TextAnchor.MiddleCenter, FontStyle.Bold);
+                card.LiveStamp.raycastTarget = false;
                 UiKit.Stretch(card.LiveStamp.rectTransform);
                 stampBox.gameObject.SetActive(false);
             }
@@ -418,8 +426,9 @@ namespace BlackWhale.UI.View
             }
             // 투자 결정에서는 실시간 현황만 보여 주고 매수 슬라이더는 만들지 않는다.
             if (State.phase == Protocol.Investment) return;
-            card.Stamp = UiKit.Label(r, "매진", 30, new Color32(0xFF, 0xFF, 0xFF, 0xD0), TextAnchor.MiddleCenter, FontStyle.Bold);
+            card.Stamp = UiKit.Label(r, "매진", 30, new Color32(0xFF, 0xFF, 0xFF, 0x66), TextAnchor.MiddleCenter, FontStyle.Bold);
             card.Stamp.name = "SoldOutStamp_" + id;
+            card.Stamp.raycastTarget = false;
             UiKit.Place(card.Stamp.rectTransform, new Vector2(.5f, .5f), new Vector2(.5f, .5f), new Vector2(0, 6), new Vector2(140, 50));
             card.Stamp.rectTransform.localRotation = Quaternion.Euler(0, 0, 12);
             card.Stamp.gameObject.SetActive(false);
@@ -826,6 +835,23 @@ namespace BlackWhale.UI.View
                 card.Slider.interactable = Editable && other < 20 && (Holding(id) > 0 || Portfolio.draftSharesRemaining > 0 && Portfolio.CashSlots > 0);
             }
             if (finish != null) finish.interactable = Editable;
+            EvaluateChartAlarms();
+        }
+
+        private void EvaluateChartAlarms()
+        {
+            var hits = alarmTracker.Evaluate(State, controller.Store.View, controller.Store.TradePlans, controller.Store.EndReason);
+            if (hits.Count == 0) return;
+            UiSound.Play(UiSound.Kind.Alarm);
+            foreach (var hit in hits)
+            {
+                if (!cards.TryGetValue(hit.CompanyId, out var card) || card.PanelRect == null) continue;
+                card.AlarmFx?.Trigger();
+                UiAnim.Pulse(card.PanelRect, 0f, 1.032f);
+                FloatingCardTagFx.SpawnHeader(card.PanelRect, hit.CardTag, AlarmAccent, 2.0f);
+            }
+            string banner = ChartAlarmTracker.FormatBanner(hits);
+            if (!string.IsNullOrEmpty(banner)) ShowAlertBanner?.Invoke(banner);
         }
         private void BuildAugments()
         {
@@ -913,9 +939,9 @@ namespace BlackWhale.UI.View
         private CanvasGroup _cg;
         private Vector2 _startPos;
         private float _t;
-        private const float LifeSeconds = 1.25f;
+        private float _lifeSeconds = 1.25f;
 
-        public static void SpawnHeader(RectTransform parent, string text, Color accent)
+        public static void SpawnHeader(RectTransform parent, string text, Color accent, float lifeSeconds = 1.25f)
         {
             if (parent == null) return;
             // 같은 카드에 기존 체결 칩이 남아 있으면 교체해서 겹침 방지
@@ -940,6 +966,7 @@ namespace BlackWhale.UI.View
             var fx = box.gameObject.AddComponent<FloatingCardTagFx>();
             fx._rt = rt;
             fx._startPos = start;
+            fx._lifeSeconds = Mathf.Max(0.4f, lifeSeconds);
             fx._cg = box.gameObject.AddComponent<CanvasGroup>();
             fx._cg.blocksRaycasts = false;
         }
@@ -947,14 +974,103 @@ namespace BlackWhale.UI.View
         private void Update()
         {
             _t += Time.unscaledDeltaTime;
-            float p = Mathf.Clamp01(_t / LifeSeconds);
+            float p = Mathf.Clamp01(_t / _lifeSeconds);
             // 차트 반대쪽(위)으로 살짝 8px만 떠오르며 페이드아웃
             _rt.anchoredPosition = _startPos + new Vector2(0f, Mathf.Lerp(0f, 8f, p));
             if (_t < 0.10f) _rt.localScale = Vector3.one * Mathf.Lerp(0.8f, 1.08f, _t / 0.10f);
             else if (_t < 0.18f) _rt.localScale = Vector3.one * Mathf.Lerp(1.08f, 1f, (_t - 0.10f) / 0.08f);
             else _rt.localScale = Vector3.one;
             _cg.alpha = p > 0.65f ? Mathf.Clamp01((1f - p) / 0.35f) : 1f;
-            if (_t >= LifeSeconds) Destroy(gameObject);
+            if (_t >= _lifeSeconds) Destroy(gameObject);
+        }
+    }
+
+    /// <summary>차트 알람 도달 시 카드 테두리가 황금빛으로 3회 반짝인 뒤 자연스럽게 사라지는 오버레이.</summary>
+    internal sealed class AlarmFlashFx : MonoBehaviour
+    {
+        private const float Duration = 1.8f;
+        private static readonly Color BaseColor = new Color32(0xFF, 0xB8, 0x33, 0xFF);
+        private static readonly Color PeakColor = new Color32(0xFF, 0xF3, 0xB0, 0xFF);
+
+        private RectTransform _root;
+        private Image[] _edges;
+        private Image _tint;
+        private float _remaining;
+
+        public static AlarmFlashFx Attach(RectTransform cardPanel)
+        {
+            if (cardPanel == null) return null;
+            var root = UiKit.Rect(cardPanel, "AlarmBorderFlash");
+            UiKit.Stretch(root);
+            var fx = root.gameObject.AddComponent<AlarmFlashFx>();
+            fx._root = root;
+
+            var tint = UiKit.Panel(root, "Tint", new Color(1f, 0.8f, 0.25f, 0f), rounded: true);
+            tint.raycastTarget = false;
+            UiKit.Stretch(tint.rectTransform);
+            fx._tint = tint;
+
+            fx._edges = new Image[4];
+            fx._edges[0] = MakeEdge(root, "Top", new Vector2(0, 1), new Vector2(1, 1), new Vector2(0, -4), Vector2.zero);
+            fx._edges[1] = MakeEdge(root, "Bottom", new Vector2(0, 0), new Vector2(1, 0), Vector2.zero, new Vector2(0, 4));
+            fx._edges[2] = MakeEdge(root, "Left", new Vector2(0, 0), new Vector2(0, 1), Vector2.zero, new Vector2(4, 0));
+            fx._edges[3] = MakeEdge(root, "Right", new Vector2(1, 0), new Vector2(1, 1), new Vector2(-4, 0), Vector2.zero);
+
+            root.gameObject.SetActive(false);
+            return fx;
+        }
+
+        private static Image MakeEdge(RectTransform parent, string name, Vector2 min, Vector2 max, Vector2 offsetMin, Vector2 offsetMax)
+        {
+            var img = UiKit.Panel(parent, name, BaseColor);
+            img.raycastTarget = false;
+            var rt = img.rectTransform;
+            rt.anchorMin = min;
+            rt.anchorMax = max;
+            rt.offsetMin = offsetMin;
+            rt.offsetMax = offsetMax;
+            return img;
+        }
+
+        public void Trigger()
+        {
+            if (_root == null) return;
+            _remaining = Duration;
+            _root.gameObject.SetActive(true);
+            _root.SetAsLastSibling();
+            Apply(0f);
+        }
+
+        private void Update()
+        {
+            if (_remaining <= 0f) return;
+            _remaining -= Time.unscaledDeltaTime;
+            if (_remaining <= 0f)
+            {
+                _remaining = 0f;
+                if (_root != null) _root.gameObject.SetActive(false);
+                return;
+            }
+            Apply(Duration - _remaining);
+        }
+
+        private void Apply(float elapsed)
+        {
+            float fade = elapsed > 1.0f ? Mathf.Clamp01(1f - (elapsed - 1.0f) / 0.8f) : 1f;
+            float wave = Mathf.Abs(Mathf.Sin(elapsed * Mathf.PI * 3.0f));
+            var edgeColor = Color.Lerp(BaseColor, PeakColor, wave * 0.7f);
+            edgeColor.a = (0.45f + 0.55f * wave) * fade;
+            if (_edges != null)
+            {
+                for (int i = 0; i < _edges.Length; i++)
+                    if (_edges[i] != null) _edges[i].color = edgeColor;
+            }
+            if (_tint != null)
+            {
+                var c = PeakColor;
+                c.a = 0.14f * wave * fade;
+                _tint.color = c;
+            }
         }
     }
 }
