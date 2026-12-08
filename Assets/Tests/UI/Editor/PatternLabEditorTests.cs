@@ -21,13 +21,33 @@ namespace BlackWhale.UI.Tests
         public void BankTwoPatternModelDefaultsAndFullAugmentSupportWithTenShareLimit()
         {
             var library = StockPatternLibrary.CreateDefault();
-            // 1) 안정형(FOOD, AUTO) 기본 패턴 확률(W 35, 박스권 30, FLAG 20, M 15) 및 HIDDEN 확률(DownUp 60, UpDown 40)
-            CollectionAssert.AreEqual(new double[] { 30, 15, 35, 20 }, library.Probabilities("FOOD"));
-            CollectionAssert.AreEqual(new double[] { 30, 15, 35, 20 }, library.Probabilities("AUTO"));
-            Assert.AreEqual(60, library.baseSettings.HiddenFor("FOOD").downUp, .001);
-            Assert.AreEqual(40, library.baseSettings.HiddenFor("FOOD").upDown, .001);
-            Assert.AreEqual(60, library.baseSettings.HiddenFor("AUTO").downUp, .001);
-            Assert.AreEqual(40, library.baseSettings.HiddenFor("AUTO").upDown, .001);
+            // 1) 안정형(FOOD, AUTO) 기본 패턴 확률(W 40, 박스권 30, FLAG 20, M 10), 변동폭 10%p 및 HIDDEN 확률(DownUp 70, UpDown 30)
+            Assert.AreEqual(1000, library.volatility.DailyLimitBps("FOOD"));
+            Assert.AreEqual(1000, library.volatility.DailyLimitBps("AUTO"));
+            CollectionAssert.AreEqual(new double[] { 30, 10, 40, 20 }, library.Probabilities("FOOD"));
+            CollectionAssert.AreEqual(new double[] { 30, 10, 40, 20 }, library.Probabilities("AUTO"));
+            Assert.AreEqual(70, library.baseSettings.HiddenFor("FOOD").downUp, .001);
+            Assert.AreEqual(30, library.baseSettings.HiddenFor("FOOD").upDown, .001);
+            Assert.AreEqual(70, library.baseSettings.HiddenFor("AUTO").downUp, .001);
+            Assert.AreEqual(30, library.baseSettings.HiddenFor("AUTO").upDown, .001);
+            Assert.AreEqual(50, library.baseSettings.stableRectUpPercent, .001);
+            Assert.AreEqual(30, library.baseSettings.stableRectFlatPercent, .001);
+            Assert.AreEqual(15, library.baseSettings.stableRectUpReversalPercent, .001);
+            Assert.AreEqual(30, library.baseSettings.stableRectDownReversalPercent, .001);
+            Assert.AreEqual(65, library.baseSettings.stableFlagUpStartPercent, .001);
+            Assert.AreEqual(65, library.baseSettings.stableDownUpEarlySplitPercent, .001);
+
+            // 1-b) FOOD 박스권 상승 비중(50%) > 하강 비중(20%) 검증
+            var rectOnly = library.Copy();
+            foreach (var p in rectOnly.patterns) p.SetGroupProbability(riskyGroup: false, specify: true, percent: p.id == "builtin-rectangle" ? 100 : 0);
+            int rectUpCount = 0, rectDownCount = 0;
+            for (int s = 1; s <= 200; s++)
+            {
+                var sample = PatternMarketGenerator.Inspect(s, 1, "FOOD", library: rectOnly);
+                if (sample.BoxDirection > 0) rectUpCount++;
+                else if (sample.BoxDirection < 0) rectDownCount++;
+            }
+            Assert.Greater(rectUpCount, rectDownCount * 1.5, "FOOD rectangle favors upward direction (50% vs 20%)");
 
             // 2) BANK 전용 2종 패턴(횡보 + 우상향 60% / 횡보 + 우하향 40%, 전환일 8~20, 잔파동 20~50bps, 누적폭 800~1400bps)
             int upCount = 0, downCount = 0;

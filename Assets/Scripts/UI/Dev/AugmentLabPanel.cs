@@ -22,8 +22,7 @@ namespace BlackWhale.UI.Dev
             ("위험", "위험", new Color32(0xE5, 0x45, 0x52, 0xFF), true, ""),
             ("장기", "장기", new Color32(0xE8, 0xA8, 0x38, 0xFF), true, ""),
             ("분산", "분산", new Color32(0x2B, 0xB8, 0x9C, 0xFF), true, ""),
-            ("아이템", "아이템 (추후 추가예정)", new Color32(0x8E, 0x7A, 0xD8, 0xFF), true, "추후 추가 예정"),
-            ("공격", "공격", new Color32(0xFF, 0x3B, 0x3B, 0xFF), false, ""),
+            ("공격", "공격", new Color32(0xFF, 0x3B, 0x3B, 0xFF), true, ""),
             ("기타", "기타", new Color32(0x8A, 0x8A, 0x96, 0xFF), false, "")
         };
 
@@ -79,7 +78,6 @@ namespace BlackWhale.UI.Dev
             if (raw.Contains("위험")) return "위험";
             if (raw.Contains("장기")) return "장기";
             if (raw.Contains("분산")) return "분산";
-            if (raw.Contains("아이템")) return "아이템";
             if (raw.Contains("공격")) return "공격";
             return "기타";
         }
@@ -273,7 +271,7 @@ namespace BlackWhale.UI.Dev
         private void BuildEditContent(RectTransform parent)
         {
             float y = 20;
-            MakeEditRow(parent, "분류", ref y, 36, out categoryField, "(위험) / (장기) / (분산) / (아이템)");
+            MakeEditRow(parent, "분류", ref y, 36, out categoryField, "(위험) / (장기) / (분산) / (공격)");
             MakeEditRow(parent, "이름", ref y, 36, out nameField, "증강 이름");
             MakeEditRow(parent, "설명", ref y, 110, out descField, "증강 효과 설명", multiline: true);
             MakeEditRow(parent, "이미지 경로 (Resources/)", ref y, 36, out imageField, "예: Augments/MAJOR_SHAREHOLDER");

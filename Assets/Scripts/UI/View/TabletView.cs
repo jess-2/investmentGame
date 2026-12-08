@@ -302,9 +302,9 @@ namespace BlackWhale.UI.View
         }
 
         /// <summary>
-        /// 실시간 매매 중 하루가 지날 때마다, 서버가 계산한 내 계좌 평가액이 늘었는지 줄었는지 보고 효과를 낸다.
-        /// (매수가가 '산 날 봉의 종가'라서 산 날의 봉은 손익이 없으므로, 봉 색이 아니라 실제 평가액을 비교한다.)
-        /// 자잘한 등락마다 효과가 나오면 난잡하므로, 하루에 평가액이 ±BigMovePercent% 이상 움직였을 때만 낸다.
+        /// 실시간 매매 중 수익·손실 연출은 화면 전체 흔들림/화살표 대신
+        /// 각 기업 카드의 연속 수익·손실 테두리 하이라이팅(CardStreakFx)으로 표시한다.
+        /// (공격 증강 피격 연출인 DetectSnipe의 MoneyFx.Loss는 그대로 유지한다.)
         /// </summary>
         public const double BigMovePercent = 2.0;
         private void DetectMoneyChange(PublicState s, PlayerView v)
@@ -312,18 +312,8 @@ namespace BlackWhale.UI.View
             if (s == null || !s.stockSystem || s.phase != Protocol.Investment || v.portfolio?.holdings == null) { _lastMoneyDay = -1; return; }
             int day = v.portfolio.processedDay;
             long total = s.liveAssets?.FirstOrDefault(a => a.playerId == SwapRules.ActingAccount(s, _c.LocalPlayerId))?.totalAssets ?? 0;
-            if (_lastMoneyDay < 0 || day <= _lastMoneyDay) { if (_lastMoneyDay < 0 || day < _lastMoneyDay) _lastMoneyTotal = total; _lastMoneyDay = day; return; }
-            long previous = _lastMoneyTotal;
-            long delta = total - previous;
             _lastMoneyTotal = total;
             _lastMoneyDay = day;
-            if (previous <= 0) return;
-            double movePercent = delta * 100.0 / previous; // 전날 평가액 대비 하루 변동(%)
-            if (movePercent >= BigMovePercent) MoneyFx.Gain(FxLayer);
-            else if (movePercent <= -BigMovePercent)
-            {
-                MoneyFx.Loss(FullFxLayer, ScreenRect); // 바탕은 두고 화면 내용만 흔들림(가장자리에 기본 배경이 비치지 않게)
-            }
         }
 
         private void BuildEdges()
@@ -998,6 +988,9 @@ namespace BlackWhale.UI.View
             return null;
         }
         private static string AttackName(string id) => id == HalveRules.Id ? "반토막" : id == ReverseRules.Id ? "뒤집기" : "저격";
+
+        /// <summary>전광판에서 특정 플레이어 칸의 RectTransform을 찾는다(튜토리얼 강조용).</summary>
+        public RectTransform RankSlotRect(string playerId) => _slots.FirstOrDefault(s => s.PlayerId == playerId)?.Rect;
 
         /// <summary>전광판 칸 클릭: 저격류 증강을 쓸 수 있으면 첫 클릭은 조준(3초), 같은 칸을 한 번 더 누르면 발사.</summary>
         public void OnRankSlotClicked(string playerId)

@@ -6,7 +6,7 @@ namespace BlackWhale.Rules
     [Serializable]
     public sealed class StockVolatilitySettings
     {
-        public int bankBps = 200, foodBps = 500, autoBps = 700, aiBps = 1500, bioBps = 2000, spaceBps = 2500;
+        public int bankBps = 200, foodBps = 1000, autoBps = 1000, aiBps = 1500, bioBps = 2000, spaceBps = 2500;
         public int DailyLimitBps(string company)
         {
             switch (company)

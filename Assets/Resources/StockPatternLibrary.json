@@ -52,7 +52,7 @@
             "useRiskyProbability": false,
             "riskyProbabilityPercent": 0.0,
             "useStableProbability": true,
-            "stableProbabilityPercent": 15.0,
+            "stableProbabilityPercent": 10.0,
             "amplitudeBps": 1000,
             "startDay": 0,
             "vertices": [
@@ -83,7 +83,7 @@
             "useRiskyProbability": false,
             "riskyProbabilityPercent": 0.0,
             "useStableProbability": true,
-            "stableProbabilityPercent": 35.0,
+            "stableProbabilityPercent": 40.0,
             "amplitudeBps": 1000,
             "startDay": 0,
             "vertices": [
@@ -135,15 +135,15 @@
         }
     ],
     "volatility": {
-        "bankBps": 200,
-        "foodBps": 500,
-        "autoBps": 700,
-        "aiBps": 1500,
+        "bankBps": 500,
+        "foodBps": 1000,
+        "autoBps": 1000,
+        "aiBps": 2000,
         "bioBps": 2000,
         "spaceBps": 2500
     },
     "baseSettings": {
-        "rulesVersion": 2,
+        "rulesVersion": 3,
         "surgeMultiplier": 3.0,
         "quietMultiplier": 0.1,
         "stableHiddenMultiplier": 1.5,
@@ -181,21 +181,51 @@
         "bankFlatWaveMaxBps": 50,
         "bankTrendMinTotalBps": 800,
         "bankTrendMaxTotalBps": 1400,
+        "stableRectUpPercent": 50.0,
+        "stableRectFlatPercent": 30.0,
+        "stableRectUpReversalPercent": 15.0,
+        "stableRectDownReversalPercent": 30.0,
+        "stableFlagUpStartPercent": 65.0,
+        "stableDownUpEarlySplitPercent": 65.0,
         "hiddenProbabilities": [
             {
                 "companyId": "FOOD",
-                "upDown": 40.0,
-                "downUp": 60.0,
+                "upDown": 30.0,
+                "downUp": 70.0,
                 "decline": 60.0,
                 "lightning": 10.0,
                 "crash": 30.0
             },
             {
                 "companyId": "AUTO",
-                "upDown": 40.0,
-                "downUp": 60.0,
+                "upDown": 30.0,
+                "downUp": 70.0,
                 "decline": 60.0,
                 "lightning": 10.0,
+                "crash": 30.0
+            },
+            {
+                "companyId": "AI",
+                "upDown": 30.0,
+                "downUp": 70.0,
+                "decline": 30.0,
+                "lightning": 40.0,
+                "crash": 30.0
+            },
+            {
+                "companyId": "BIO",
+                "upDown": 30.0,
+                "downUp": 70.0,
+                "decline": 30.0,
+                "lightning": 40.0,
+                "crash": 30.0
+            },
+            {
+                "companyId": "SPACE",
+                "upDown": 30.0,
+                "downUp": 70.0,
+                "decline": 30.0,
+                "lightning": 40.0,
                 "crash": 30.0
             }
         ]

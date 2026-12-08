@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -28,7 +28,7 @@ namespace BlackWhale.UI.View
             UiKit.AddFrame(coach.bubble.GetComponent<Image>(), Palette.Accent);
             coach.heading = Label(coach.bubble, "TutorialHeading", 17, 14, 30);
             coach.body = Label(coach.bubble, "TutorialExplanation", 15, 50, 126);
-            coach.body.resizeTextForBestFit = true; coach.body.resizeTextMinSize = 13; coach.body.resizeTextMaxSize = 15;
+            coach.body.resizeTextForBestFit = true; coach.body.resizeTextMinSize = 11; coach.body.resizeTextMaxSize = 15;
             coach.hint = Label(coach.bubble, "TutorialHint", 11, 177, 20); coach.hint.color = Palette.SubText;
             coach.next = UiKit.Button(coach.bubble, "다음", 13, Palette.AccentSoft, Palette.Accent, () => coach.advance?.Invoke());
             coach.next.name = "TutorialNext";
@@ -36,7 +36,7 @@ namespace BlackWhale.UI.View
             var toolbar = UiKit.Panel(root, "TutorialToolbar", Palette.Screen, raycast: true).rectTransform;
             toolbar.anchorMin = new Vector2(0, 1); toolbar.anchorMax = Vector2.one;
             toolbar.offsetMin = new Vector2(0, -38); toolbar.offsetMax = Vector2.zero;
-            var status = UiKit.Label(toolbar, "튜토리얼 · 실제 화면에서 한 라운드 연습 · 설명 중에는 시간 정지", 12, Palette.Text);
+            var status = UiKit.Label(toolbar, "튜토리얼 · 실제 화면에서 기본 조작 · 증강 2종 · 특수턴 연습 · 설명 중 시간 정지", 12, Palette.Text);
             UiKit.Stretch(status.rectTransform, 16, 5, 280, 5);
             var reset = UiKit.Button(toolbar, "처음부터", 12, Palette.Card, Palette.Text, () => restart()); reset.name = "TutorialRestart";
             UiKit.Place((RectTransform)reset.transform, new Vector2(1, .5f), new Vector2(1, .5f), new Vector2(-146, 0), new Vector2(118, 28));

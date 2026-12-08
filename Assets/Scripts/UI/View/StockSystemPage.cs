@@ -13,6 +13,47 @@ namespace BlackWhale.UI.View
     public sealed class StockSystemPage
     {
         public const float LiveTradeFadeSeconds = 1f;
+        public const int MaxStreakLevel = 4;
+
+        /// <summary>
+        /// 진입일 이후 마감된 날들을 기준으로 연속 수익(+) 또는 연속 손실(-) 단계(-MaxStreakLevel ~ +MaxStreakLevel)를 계산한다.
+        /// 숏 포지션(activeShares &lt; 0)은 주가 하락이 수익, 주가 상승이 손실로 계산된다.
+        /// </summary>
+        public static int ComputePositionStreak(int?[] knownDays, int processedDay, int activeShares, int entryDay, int averageEntryBps)
+        {
+            if (knownDays == null || activeShares == 0 || processedDay <= entryDay) return 0;
+            int sign = activeShares > 0 ? 1 : -1;
+            int start = Math.Max(1, entryDay + 1);
+            int end = Math.Min(processedDay, knownDays.Length - 1);
+            int streak = 0;
+            for (int d = start; d <= end; d++)
+            {
+                if (!knownDays[d].HasValue) continue;
+                int cur = knownDays[d].Value;
+                int prev = (d - 1 >= 0 && knownDays[d - 1].HasValue) ? knownDays[d - 1].Value : averageEntryBps;
+                int vsEntry = (cur - averageEntryBps) * sign;
+                int daily = (cur - prev) * sign;
+                if (vsEntry > 0)
+                {
+                    if (streak < 0) streak = 0;
+                    if (daily > 0) streak = Math.Min(MaxStreakLevel, streak + 1);
+                    else if (streak == 0) streak = 1;
+                    else if (daily < 0 && streak > 1) streak--;
+                }
+                else if (vsEntry < 0)
+                {
+                    if (streak > 0) streak = 0;
+                    if (daily < 0) streak = Math.Max(-MaxStreakLevel, streak - 1);
+                    else if (streak == 0) streak = -1;
+                    else if (daily > 0 && streak < -1) streak++;
+                }
+                else
+                {
+                    streak = 0;
+                }
+            }
+            return streak;
+        }
         private sealed class TradeFlashFade : MonoBehaviour
         {
             private Outline _frame;
@@ -106,6 +147,8 @@ namespace BlackWhale.UI.View
             public Button Leverage;              // [실험] 풀베팅: 레버리지 사용 버튼(두 번 눌러 확정)
             public Text LeverageText;
             public float LeverageArmedUntil;
+            public CardStreakFx StreakFx;        // 진입 이후 연속 수익·손실 카드 테두리 하이라이팅
+            public int LastStreakDay = -1;
         }
         // 연출(D): 현재 차례 시간 막대·긴박감·내 차례 알림
         private Image currentBar;
@@ -321,6 +364,7 @@ namespace BlackWhale.UI.View
             card.Owners.resizeTextForBestFit = true; card.Owners.resizeTextMinSize = 8; card.Owners.resizeTextMaxSize = 12;
             card.Frame = panel.gameObject.AddComponent<Outline>();
             card.Frame.effectColor = Palette.Accent; card.Frame.effectDistance = new Vector2(3, -3); card.Frame.enabled = false;
+            card.StreakFx = CardStreakFx.Attach(r, id);
             card.TradableDot = UiKit.Panel(r, "TradableDot_" + id, Color.white);
             card.TradableDot.sprite = UiKit.Pill; card.TradableDot.type = Image.Type.Simple; card.TradableDot.preserveAspect = true;
             UiKit.Place(card.TradableDot.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(6, -12), new Vector2(8, 8));
@@ -717,8 +761,26 @@ namespace BlackWhale.UI.View
                 card.Chart.ShowTradeLabels = false; // 예약 구간은 띠만(시가·종가 글자 없음)
                 int? currentClose = null;
                 if (investing && Portfolio != null) {
-                    currentClose = InformationWindowRules.KnownDays(visible)[Math.Max(0, Math.Min(30, Portfolio.processedDay))];
+                    var known = InformationWindowRules.KnownDays(visible);
+                    int day = Math.Max(0, Math.Min(30, Portfolio.processedDay));
+                    currentClose = known[day];
                     card.Heading.text = "<b>" + id + "</b> " + (currentClose.HasValue ? (10000 + currentClose.Value).ToString("N0") : "—");
+                    if (card.StreakFx != null)
+                    {
+                        bool holdingActive = myHolding != null && activeHeld != 0;
+                        int streak = holdingActive
+                            ? ComputePositionStreak(known, day, activeHeld, myHolding.entryDay, myHolding.averageEntryBps)
+                            : 0;
+                        int liveReturnBps = holdingActive ? myHolding.liveReturnBps : 0;
+                        bool dayAdvanced = card.LastStreakDay >= 0 && day > card.LastStreakDay;
+                        card.LastStreakDay = day;
+                        card.StreakFx.SetState(streak, liveReturnBps, holdingActive, triggerStepAction: dayAdvanced);
+                    }
+                }
+                else if (card.StreakFx != null)
+                {
+                    card.LastStreakDay = -1;
+                    card.StreakFx.SetState(0, 0, holdingActive: false, triggerStepAction: false);
                 }
                 if (revealed != null) card.Chart.ClearTradeOverlays(); // 시장 공개·투자 결과: 진입·청산·수익률 표시 없이 주가만
                 else card.Chart.SetTradeIntervals(controller.Store.TradePlans.ChartIntervals(controller.Store.View, State.turn, id, controller.Store.OrderLocked), !controller.Store.OrderLocked);

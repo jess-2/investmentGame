@@ -65,7 +65,111 @@ namespace BlackWhale.UI.Tests
         }
 
         [Test]
-        public void AugmentLabGroupsAugmentsByCategoryHierarchyIncludingItemPlaceholder()
+        public void PositionStreakRampsByConsecutiveProfitOrLossDaysSinceEntry()
+        {
+            // 진입일(0일차, 평단 0) 이후 연속 수익 상승: +1 -> +2 -> +3 -> +4(상한)
+            int?[] rising = { 0, 150, 320, 540, 800, 1100 };
+            Assert.AreEqual(0, StockSystemPage.ComputePositionStreak(rising, processedDay: 0, activeShares: 5, entryDay: 0, averageEntryBps: 0));
+            Assert.AreEqual(1, StockSystemPage.ComputePositionStreak(rising, processedDay: 1, activeShares: 5, entryDay: 0, averageEntryBps: 0));
+            Assert.AreEqual(2, StockSystemPage.ComputePositionStreak(rising, processedDay: 2, activeShares: 5, entryDay: 0, averageEntryBps: 0));
+            Assert.AreEqual(3, StockSystemPage.ComputePositionStreak(rising, processedDay: 3, activeShares: 5, entryDay: 0, averageEntryBps: 0));
+            Assert.AreEqual(StockSystemPage.MaxStreakLevel, StockSystemPage.ComputePositionStreak(rising, processedDay: 4, activeShares: 5, entryDay: 0, averageEntryBps: 0));
+            Assert.AreEqual(StockSystemPage.MaxStreakLevel, StockSystemPage.ComputePositionStreak(rising, processedDay: 5, activeShares: 5, entryDay: 0, averageEntryBps: 0));
+
+            // 미보유(0주)면 즉시 0
+            Assert.AreEqual(0, StockSystemPage.ComputePositionStreak(rising, processedDay: 4, activeShares: 0, entryDay: 0, averageEntryBps: 0));
+
+            // 진입일(2일차, 평단 +320) 이후 연속 손실 하락: -1 -> -2 -> -3
+            int?[] falling = { 0, 150, 320, 200, 50, -100 };
+            Assert.AreEqual(-1, StockSystemPage.ComputePositionStreak(falling, processedDay: 3, activeShares: 3, entryDay: 2, averageEntryBps: 320));
+            Assert.AreEqual(-2, StockSystemPage.ComputePositionStreak(falling, processedDay: 4, activeShares: 3, entryDay: 2, averageEntryBps: 320));
+            Assert.AreEqual(-3, StockSystemPage.ComputePositionStreak(falling, processedDay: 5, activeShares: 3, entryDay: 2, averageEntryBps: 320));
+
+            // 숏 포지션(하락장 탐색기, activeShares < 0): 주가 하락이 연속 수익(+)
+            Assert.AreEqual(1, StockSystemPage.ComputePositionStreak(falling, processedDay: 3, activeShares: -5, entryDay: 2, averageEntryBps: 320));
+            Assert.AreEqual(2, StockSystemPage.ComputePositionStreak(falling, processedDay: 4, activeShares: -5, entryDay: 2, averageEntryBps: 320));
+            Assert.AreEqual(3, StockSystemPage.ComputePositionStreak(falling, processedDay: 5, activeShares: -5, entryDay: 2, averageEntryBps: 320));
+
+            // 수익 중 소폭 눌림(여전히 진입가 위)은 빨강으로 뒤집히지 않고 강도만 완만히 낮춤
+            int?[] pullback = { 0, 200, 500, 400, 650 };
+            Assert.AreEqual(2, StockSystemPage.ComputePositionStreak(pullback, processedDay: 2, activeShares: 4, entryDay: 0, averageEntryBps: 0));
+            Assert.AreEqual(1, StockSystemPage.ComputePositionStreak(pullback, processedDay: 3, activeShares: 4, entryDay: 0, averageEntryBps: 0));
+            Assert.AreEqual(2, StockSystemPage.ComputePositionStreak(pullback, processedDay: 4, activeShares: 4, entryDay: 0, averageEntryBps: 0));
+        }
+
+        [Test]
+        public void CardStreakFxIntensifiesBorderWithoutShakingCard()
+        {
+            var canvas = new GameObject("CardStreakFxTest", typeof(RectTransform), typeof(Canvas));
+            try
+            {
+                var card = UiKit.Panel((RectTransform)canvas.transform, "ShareCardBackground", Palette.Card, rounded: true).rectTransform;
+                card.anchoredPosition = new Vector2(120f, -80f);
+                var fx = CardStreakFx.Attach(card, "AI");
+
+                Assert.IsFalse(fx.IsActive);
+                fx.SetStreak(1, triggerStepAction: true);
+                Assert.IsTrue(fx.IsActive);
+                float alpha1 = fx.BorderAlpha;
+                float glow1 = fx.GlowAlpha;
+                Assert.IsFalse(fx.GlintActive, "1단계는 깔끔한 기본 테두리");
+
+                fx.SetStreak(3, triggerStepAction: true);
+                Assert.Greater(fx.BorderAlpha, alpha1, "연속 수익이 쌓일수록 테두리가 선명해집니다");
+                Assert.Greater(fx.GlowAlpha, glow1, "연속 수익이 쌓일수록 글로우가 강해집니다");
+                Assert.IsTrue(fx.GlintActive, "2연속 이상부터 테두리 글린트 모션 활성");
+                Assert.AreEqual(new Vector2(120f, -80f), card.anchoredPosition, "카드 위치 흔들림 없음");
+
+                fx.SetStreak(-4, triggerStepAction: true);
+                Assert.AreEqual(-4, fx.Streak);
+                Assert.IsTrue(fx.GlintActive);
+                Assert.AreEqual(new Vector2(120f, -80f), card.anchoredPosition, "연속 손실에서도 카드 위치 흔들림 없음");
+
+                fx.SetStreak(0, triggerStepAction: false);
+                Assert.IsFalse(fx.IsActive);
+
+                // +20% 이상: 황금빛 테두리 활성(코인 낙하는 아직 미발동)
+                fx.SetState(streak: 2, liveReturnBps: 2100, holdingActive: true, triggerStepAction: true);
+                Assert.IsTrue(fx.IsGoldActive, "+20% 이상이면 황금빛 테두리 활성");
+                Assert.IsFalse(fx.IsCoinRainPlaying, "+40% 미만에서는 코인 낙하 미발동");
+                Assert.IsFalse(fx.IsTearActive);
+                Assert.Greater(fx.BorderColor.r, 0.9f, "황금빛 테두리는 높은 R 채널을 가집니다");
+                Assert.Greater(fx.BorderColor.g, 0.7f, "황금빛 테두리는 높은 G 채널을 가집니다");
+
+                // +40% 이상: 1초 동안 코인 낙하 발동 + 황금빛 테두리 유지
+                fx.SetState(streak: 3, liveReturnBps: 4200, holdingActive: true, triggerStepAction: true);
+                Assert.IsTrue(fx.IsGoldActive);
+                Assert.IsTrue(fx.IsCoinRainPlaying, "+40% 이상이면 1초 코인 낙하 발동");
+                Assert.IsNotNull(card.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == "CoinRainBurst"));
+
+                // -20% 이하: 눈물 이모티콘 활성(벼락은 아직 미발동)
+                fx.SetState(streak: -2, liveReturnBps: -2200, holdingActive: true, triggerStepAction: true);
+                Assert.IsFalse(fx.IsGoldActive);
+                Assert.IsTrue(fx.IsTearActive, "-20% 이하이면 눈물 이모티콘 활성");
+                Assert.IsFalse(fx.IsLightningPlaying, "-40% 미만 손실에서는 벼락 미발동");
+                var tearEmote = card.GetComponentsInChildren<Transform>(true).Single(t => t.name == "LossTearEmote");
+                Assert.IsTrue(tearEmote.gameObject.activeSelf);
+
+                // -40% 이하: 벼락 효과 발동 + 눈물 유지 + 카드 위치 흔들림 없음
+                fx.SetState(streak: -4, liveReturnBps: -4300, holdingActive: true, triggerStepAction: true);
+                Assert.IsTrue(fx.IsTearActive);
+                Assert.IsTrue(fx.IsLightningPlaying, "-40% 이하이면 벼락 효과 발동");
+                Assert.IsNotNull(card.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == "LightningStrikeBurst"));
+                Assert.AreEqual(new Vector2(120f, -80f), card.anchoredPosition, "벼락 시에도 카드 위치 흔들림 없음");
+
+                // 전량 청산 시 모든 효과 즉시 해제
+                fx.SetState(streak: 0, liveReturnBps: 0, holdingActive: false, triggerStepAction: false);
+                Assert.IsFalse(fx.IsActive);
+                Assert.IsFalse(fx.IsGoldActive);
+                Assert.IsFalse(fx.IsTearActive);
+                Assert.IsFalse(fx.IsCoinRainPlaying);
+                Assert.IsFalse(fx.IsLightningPlaying);
+            }
+            finally { UnityEngine.Object.DestroyImmediate(canvas); }
+        }
+
+        [Test]
+        public void AugmentLabGroupsAugmentsByCategoryHierarchyWithoutItemCategory()
         {
             var canvas = new GameObject("AugmentLabCategoryTest", typeof(RectTransform), typeof(Canvas));
             try
@@ -77,14 +181,14 @@ namespace BlackWhale.UI.Tests
                 int idxRisk = names.IndexOf("CategoryHeader_위험");
                 int idxLong = names.IndexOf("CategoryHeader_장기");
                 int idxDiv = names.IndexOf("CategoryHeader_분산");
-                int idxItem = names.IndexOf("CategoryHeader_아이템");
-                int idxItemEmpty = names.IndexOf("CategoryEmpty_아이템");
+                int idxAttack = names.IndexOf("CategoryHeader_공격");
 
                 Assert.GreaterOrEqual(idxRisk, 0);
                 Assert.Greater(idxLong, idxRisk);
                 Assert.Greater(idxDiv, idxLong);
-                Assert.Greater(idxItem, idxDiv);
-                Assert.AreEqual(idxItem + 1, idxItemEmpty);
+                Assert.Greater(idxAttack, idxDiv);
+                Assert.AreEqual(-1, names.IndexOf("CategoryHeader_아이템"), "아이템 분류 헤더는 제거되어야 합니다");
+                Assert.AreEqual(-1, names.IndexOf("CategoryEmpty_아이템"), "아이템 빈 섹션도 제거되어야 합니다");
 
                 foreach (string id in StockRules.Augments)
                 {
@@ -93,7 +197,8 @@ namespace BlackWhale.UI.Tests
                     string cat = StockRules.Category(id);
                     if (cat == StockRules.RiskCategory) Assert.That(rowIdx, Is.InRange(idxRisk + 1, idxLong - 1));
                     else if (cat == StockRules.LongTermCategory) Assert.That(rowIdx, Is.InRange(idxLong + 1, idxDiv - 1));
-                    else if (cat == StockRules.DiversifyCategory) Assert.That(rowIdx, Is.InRange(idxDiv + 1, idxItem - 1));
+                    else if (cat == StockRules.DiversifyCategory) Assert.That(rowIdx, Is.InRange(idxDiv + 1, idxAttack - 1));
+                    else if (cat == StockRules.AttackCategory) Assert.Greater(rowIdx, idxAttack);
                 }
             }
             finally { UnityEngine.Object.DestroyImmediate(canvas); }
@@ -232,6 +337,7 @@ namespace BlackWhale.UI.Tests
                 Assert.AreEqual(1, tutorial.Room.Snapshot().turn);
                 Assert.IsFalse(tutorial.Room.Snapshot().developerMode);
                 Assert.IsNotNull(tutorial.GetComponentInChildren<TabletView>(), "uses the actual game view");
+                bool verifiedSnipe = false, verifiedDownturnProfit = false, verifiedDrawExplain = false, verifiedSwapExplain = false;
                 while (tutorial.Step < tutorial.LessonCount - 1)
                 {
                     int step = tutorial.Step;
@@ -267,7 +373,7 @@ namespace BlackWhale.UI.Tests
                         Assert.AreEqual(step, tutorial.Step, "shrinking does not count as pressing the buy button");
                         Assert.AreEqual("LiveOrder_AI_1", tutorial.Coach.Target.name);
                     }
-                    if (step == 21)
+                    if (step == 23)
                     {
                         tutorial.GetComponentsInChildren<ClickRelay>().Single(c => c.name == "OwnJob").OnPointerClick(new PointerEventData(null));
                         yield return new WaitForSecondsRealtime(.3f);
@@ -282,9 +388,27 @@ namespace BlackWhale.UI.Tests
                     var target = tutorial.Coach.Target;
                     Assert.IsNotNull(target, "real target is present at lesson " + step);
                     var next = tutorial.GetComponentsInChildren<Button>().Single(b => b.name == "TutorialNext");
-                    if (step == 5 || step == 9 || step == 15 || step == 23)
+                    var headingText = tutorial.GetComponentsInChildren<Text>().Single(t => t.name == "TutorialHeading").text;
+                    if (headingText.Contains("그래프 그리기")) verifiedDrawExplain = true;
+                    if (headingText.Contains("계좌 교환")) verifiedSwapExplain = true;
+                    if (step == 20)
                     {
-                        if (step == 23) yield return new WaitForSecondsRealtime(5.2f);
+                        var snipe = tutorial.Room.Snapshot().snipes?.FirstOrDefault(e => e.kind == SnipeRules.Id && e.shooterId == "P1" && e.targetId == "P2");
+                        Assert.IsNotNull(snipe, "P1 sniped P2 in Round 1");
+                        Assert.AreEqual(6, snipe.closedShares, "P2's 6 AI shares were forcibly liquidated");
+                        verifiedSnipe = true;
+                    }
+                    if (step == 32)
+                    {
+                        var shortHolding = tutorial.Controller.Store.View?.portfolio?.holdings?.FirstOrDefault(h => h.companyId == tutorial.DownturnCompany);
+                        Assert.IsNotNull(shortHolding);
+                        Assert.Less(shortHolding.activeShares, 0, "short position active in Round 2");
+                        Assert.Greater(shortHolding.shortReturnBps, 0, "downturn explorer shows positive 2.5x short profit");
+                        verifiedDownturnProfit = true;
+                    }
+                    if (step == 5 || step == 9 || step == 15 || step == 25)
+                    {
+                        if (step == 25) yield return new WaitForSecondsRealtime(1.2f);
                         Canvas.ForceUpdateCanvases();
                         CapturePlanningScreen(canvas, "guided-tutorial-" + step);
                     }
@@ -296,27 +420,41 @@ namespace BlackWhale.UI.Tests
                         Assert.That(pixel.y, Is.InRange(-1f, Screen.height + 1f), "bubble remains vertically on screen at " + step);
                     }
                     if (next.interactable) next.onClick.Invoke();
-                    else if (step == 16 || step == 19)
+                    else if (step == 16 || step == 21 || step == 31 || step == 33)
                     {
-                        float deadline = Time.realtimeSinceStartup + 20;
+                        float deadline = Time.realtimeSinceStartup + 25;
                         while (tutorial.Step == step && Time.realtimeSinceStartup < deadline) yield return null;
                         Assert.AreNotEqual(step, tutorial.Step, "actual market days advance in timed lesson " + step);
                     }
                     else
                     {
-                        var button = target.GetComponent<Button>();
-                        Assert.IsNotNull(button, "highlight points to the real action button at " + step);
-                        Assert.IsTrue(button.interactable, "real action is allowed at " + step);
                         var pointer = new PointerEventData(EventSystem.current) { position = RectTransformUtility.WorldToScreenPoint(null, target.TransformPoint(target.rect.center)) };
                         var hits = new List<RaycastResult>(); EventSystem.current.RaycastAll(pointer, hits);
                         Assert.IsTrue(hits.Count > 0 && (hits[0].gameObject.transform == target || hits[0].gameObject.transform.IsChildOf(target)),
                             "speech bubble and shading leave the highlighted control clickable at " + step + ": " + (hits.Count > 0 ? hits[0].gameObject.name : "no hit"));
-                        button.onClick.Invoke();
+                        var button = target.GetComponent<Button>();
+                        if (button != null)
+                        {
+                            Assert.IsTrue(button.interactable, "real action is allowed at " + step);
+                            button.onClick.Invoke();
+                        }
+                        else
+                        {
+                            var relay = target.GetComponent<ClickRelay>();
+                            Assert.IsNotNull(relay, "highlight points to a clickable Button or ClickRelay at " + step);
+                            relay.OnPointerClick(pointer);
+                            yield return null;
+                            relay.OnPointerClick(pointer);
+                        }
                         float deadline = Time.realtimeSinceStartup + 3;
                         while (tutorial.Step == step && Time.realtimeSinceStartup < deadline) yield return null;
                         Assert.AreNotEqual(step, tutorial.Step, "actual action advances lesson " + step);
                     }
                 }
+                Assert.IsTrue(verifiedSnipe, "tutorial verified (공격) 저격! augment");
+                Assert.IsTrue(verifiedDownturnProfit, "tutorial verified (분산) 하락장 탐색기 augment");
+                Assert.IsTrue(verifiedDrawExplain, "tutorial explained Round 3 draw turn");
+                Assert.IsTrue(verifiedSwapExplain, "tutorial explained Round 5 swap turn");
                 Assert.AreEqual(Protocol.Ended, tutorial.Room.Snapshot().phase);
                 Assert.IsNotNull(tutorial.Controller.Store.Scoreboard, "actual market settled the round");
                 Assert.IsNull(ui.GetComponentInChildren<NetworkSession>(), "tutorial never opens a network listener");
