@@ -195,8 +195,8 @@ namespace BlackWhale.UI.Dev
                 "<b>‘랜덤 1일 · 1코인’</b>을 눌러보세요. 이 기업의 구매 가능한 미공개 날짜 중 <b>하루가 무작위로 공개</b>되고 코인이 1개 줄어듭니다. <color=#CC9966>차트에서 원하는 날짜를 선택해 사는 방식은 아닙니다.</color>",
                 () => Within("ZoomCompanyPanel", "ConfirmInformationWindow"),
                 () => controller.Store.View.coins < startingCoins, () => startingCoins = controller.Store.View.coins, requiresZoom: true);
-            Add("참고 구간 예약",
-                "차트를 클릭하거나 드래그하면 날짜 구간을 표시할 수 있고 ‘예약하기’로 <b>참고 구간을 저장</b>합니다. <color=#CC9966>자동 매수·매도 주문은 아닙니다.</color> 실제 거래는 매매 단계의 버튼으로 실행합니다.",
+            Add("차트 알람 설정",
+                "차트를 클릭하거나 드래그해 날짜나 구간을 고른 뒤 <b>‘알람 설정’</b>을 누르면 매매 중 해당 날짜(시작·종료)에 도달할 때 <b>알림음과 카드 강조</b>로 알려줍니다. <color=#CC9966>자동 매수·매도 주문은 아닙니다.</color>",
                 () => Within("ZoomCompanyPanel", "ReserveRange"), requiresZoom: true);
             Add("원래 화면으로",
                 "<b>‘축소하기’</b>를 눌러 기업 목록으로 돌아가세요. 매매 화면에서 확대했다면 매매 화면으로 돌아가는 버튼입니다.",

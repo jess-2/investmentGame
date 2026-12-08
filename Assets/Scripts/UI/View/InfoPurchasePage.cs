@@ -220,18 +220,23 @@ namespace BlackWhale.UI.View
 
         private bool CanPlan => _zoomCompany != null && _c.CanPlanTrade(_zoomCompany);
 
-        /// <summary>예약 취소: 버튼을 만든 뒤 목록이 바뀌었어도 같은 구간(진입·청산 값)을 찾아 지운다.
+        private static string FormatDayRange(int entry, int exit) => entry == exit ? entry + "일" : entry + "→" + exit + "일";
+
+        /// <summary>예약/알람 취소: 버튼을 만든 뒤 목록이 바뀌었어도 같은 구간(진입·청산 값)을 찾아 지운다.
         /// 선택 표시·진입 후보도 함께 정리하고 결과를 안내한다.</summary>
         private void CancelReservation(int index, int entry, int exit)
         {
-            if (!CanPlan) { _note = "지금은 예약을 바꿀 수 없습니다."; RefreshZoom(); return; }
+            bool stock = _c.Store.Public?.stockSystem == true;
+            if (!CanPlan) { _note = stock ? "지금은 알람을 바꿀 수 없습니다." : "지금은 예약을 바꿀 수 없습니다."; RefreshZoom(); return; }
             var plans = _c.Store.TradePlans.Get(_zoomCompany).Intervals;
             int at = index >= 0 && index < plans.Length && plans[index].entryDay == entry && plans[index].exitDay == exit
                 ? index : Array.FindIndex(plans, p => p.entryDay == entry && p.exitDay == exit);
             _zoomWindow.Selection.Clear();
             _entryDay = null;
             bool removed = at >= 0 && _c.Store.TradePlans.RemoveInterval(_zoomCompany, at);
-            _note = removed ? entry + "→" + exit + "일 예약을 취소했습니다." : "이미 취소된 예약입니다.";
+            _note = stock
+                ? (removed ? FormatDayRange(entry, exit) + " 알람을 해제했습니다." : "이미 해제된 알람입니다.")
+                : (removed ? entry + "→" + exit + "일 예약을 취소했습니다." : "이미 취소된 예약입니다.");
             _rowKey = null;
             _cards.FirstOrDefault(c => c.CompanyId == _zoomCompany)?.Refresh();
             RefreshZoom();
@@ -297,7 +302,7 @@ namespace BlackWhale.UI.View
             bool windows = store.Public?.windowInformation == true;
             if (store.Public?.publicSelectionActive == true) _selectInformation = true;
             _interactionMode.gameObject.SetActive(windows && (store.View?.inventory?.Length ?? 0) > 0 && store.Public?.publicSelectionActive != true);
-            UiKit.SetButton(_interactionMode, _showInformationItems ? "예약 목록 보기" : "정보 아이템 보기", true, Palette.AccentSoft, Palette.Accent);
+            UiKit.SetButton(_interactionMode, _showInformationItems ? (stockSystem ? "알람 목록 보기" : "예약 목록 보기") : "정보 아이템 보기", true, Palette.AccentSoft, Palette.Accent);
             _zoomLegacyPurchases.gameObject.SetActive(!windows);
             _zoomWindow.Refresh();
             _zoomChart.SetInformationRange(windows && _zoomWindow.Selection.HasSelection ? new Vector2Int(_zoomWindow.StartDay, _zoomWindow.EndDay) : (Vector2Int?)null);
@@ -359,7 +364,7 @@ namespace BlackWhale.UI.View
                       : "")
                 : "";
             _zoomTitle.text = CompanyCatalog.Get(_zoomCompany).DisplayName + " · " + _zoomCompany + zoomLiveInfo + "  <size=13>"
-                + (revealed != null ? "전체 플레이어 투자 구간" : stockSystem ? store.Public?.phase == Protocol.Investment ? "실시간 진입·청산" : "주식 분석 · 정보 구매" : store.OrderLocked ? "확정 주문 진입·청산" : windows ? store.Public?.publicSelectionActive == true ? "공용 정보 선택" : "정보 구매 · 구간 예약" : "이번 턴 개인 투자 계획") + "</size>";
+                + (revealed != null ? "전체 플레이어 투자 구간" : stockSystem ? store.Public?.phase == Protocol.Investment ? "실시간 진입·청산" : "주식 분석 · 정보 구매 · 알람" : store.OrderLocked ? "확정 주문 진입·청산" : windows ? store.Public?.publicSelectionActive == true ? "공용 정보 선택" : "정보 구매 · 구간 예약" : "이번 턴 개인 투자 계획") + "</size>";
             _zoomPurchaseStatus.text = store.Public?.publicSelectionActive == true
                 ? "공용 공개 " + (store.Public.publicSelectionIndex + 1) + "/4 · " + store.Public.publicSelectionPlayerId + " 차례"
                 : store.Public?.phase == Protocol.Info
@@ -370,7 +375,7 @@ namespace BlackWhale.UI.View
             for (int i = 0; i < _rankButtons.Length; i++)
                 UiKit.SetButton(_rankButtons[i], i == 0 ? "미정" : i + "순위", CanPlan, plan.Rank == i ? Palette.Accent : Palette.Card, plan.Rank == i ? Color.white : Palette.Text);
             _cancelEntry.interactable = CanPlan && _entryDay.HasValue;
-            string rowsKey = _zoomCompany + ":" + store.CurrentTurn + ":" + store.Public?.selectionIndex + ":" + (revealed != null) + ":" + store.OrderLocked + ":" + CanPlan + ":" + string.Join(";", intervals.Select(i => i.entryDay + "," + i.exitDay));
+            string rowsKey = _zoomCompany + ":" + store.CurrentTurn + ":" + store.Public?.selectionIndex + ":" + stockSystem + ":" + (revealed != null) + ":" + store.OrderLocked + ":" + CanPlan + ":" + string.Join(";", intervals.Select(i => i.entryDay + "," + i.exitDay));
             if (_rowKey != rowsKey)
             {
                 _rowKey = rowsKey; UiKit.Clear(_planRows);
@@ -379,17 +384,30 @@ namespace BlackWhale.UI.View
                 {
                 _planRows.sizeDelta = new Vector2(0, Math.Max(72, intervals.Length * 34));
                 if (intervals.Length == 0)
-                { var empty = UiKit.Label(_planRows, store.OrderLocked ? "이 기업에는 확정된 주문이 없습니다." : "진입일 시가 → 청산일 종가로 예약하세요. 보유 기간·구간 수 제한 없음", 14, Palette.SubText); UiKit.Stretch(empty.rectTransform); }
+                {
+                    string emptyText = store.OrderLocked
+                        ? "이 기업에는 확정된 주문이 없습니다."
+                        : stockSystem
+                            ? "차트에서 날짜나 구간을 선택해 알람을 설정하세요. 매매 중 도달 시 알림이 울립니다."
+                            : "진입일 시가 → 청산일 종가로 예약하세요. 보유 기간·구간 수 제한 없음";
+                    var empty = UiKit.Label(_planRows, emptyText, 14, Palette.SubText);
+                    UiKit.Stretch(empty.rectTransform);
+                }
                 for (int i = 0; i < intervals.Length; i++)
                 {
                     int index = i; var interval = intervals[i];
                     var row = ScreenKit.TopStrip(_planRows, "Plan_" + i, i * 34, 30);
-                    var label = UiKit.Label(row, (store.OrderLocked ? "확정 " : "예약 ") + (i + 1) + " · " + interval.entryDay + "일 시가 → " + interval.exitDay + "일 종가 (" + (interval.exitDay - interval.entryDay + (store.View?.entryAtOpen == true && interval.entryDay > 0 ? 1 : 0)) + "일 보유)", 14, Palette.Text, TextAnchor.MiddleLeft);
+                    string rowText = stockSystem && !store.OrderLocked
+                        ? (interval.entryDay == interval.exitDay
+                            ? "알람 " + (i + 1) + " · " + interval.entryDay + "일 (도달 시 알림)"
+                            : "알람 " + (i + 1) + " · " + interval.entryDay + "일 → " + interval.exitDay + "일 (시작·종료 알림)")
+                        : (store.OrderLocked ? "확정 " : "예약 ") + (i + 1) + " · " + interval.entryDay + "일 시가 → " + interval.exitDay + "일 종가 (" + (interval.exitDay - interval.entryDay + (store.View?.entryAtOpen == true && interval.entryDay > 0 ? 1 : 0)) + "일 보유)";
+                    var label = UiKit.Label(row, rowText, 14, Palette.Text, TextAnchor.MiddleLeft);
                     UiKit.Stretch(label.rectTransform, 0, 0, 90, 0);
                     if (CanPlan)
                     {
                         int entry = interval.entryDay, exit = interval.exitDay;
-                        var remove = UiKit.Button(row, "예약 취소", 12, Palette.Card, Palette.Bad, () => CancelReservation(index, entry, exit));
+                        var remove = UiKit.Button(row, stockSystem ? "알람 해제" : "예약 취소", 12, Palette.Card, Palette.Bad, () => CancelReservation(index, entry, exit));
                         remove.name = "RemovePlan_" + i;
                         UiKit.Place((RectTransform)remove.transform, new Vector2(1, .5f), new Vector2(1, .5f), Vector2.zero, new Vector2(76, 28));
                     }
@@ -403,7 +421,7 @@ namespace BlackWhale.UI.View
                 : "진입일 시가 → 청산일 종가 · 예약은 투자 마감 때 자동 적용 · 양 끝 조절 / 몸통 이동 / Del 삭제";
             if (stockSystem && revealed == null) _zoomMessage.text = store.Public?.phase == Protocol.Investment
                 ? (_note.Length > 0 ? _note + " · " : "") + "매매 화면에서 수량을 정해 진입하거나 청산하세요."
-                : "공용 정보 공개 후 차트에서 날짜를 선택해 개인 정보를 구매하거나 매매 참고 구간을 예약하세요.";
+                : (_note.Length > 0 ? _note + " · " : "") + "차트에서 날짜나 구간을 선택해 알람을 설정하면 매매 중 도달 시 알림이 울립니다.";
             if (stockSystem && revealed == null && store.Public?.phase == Protocol.Investment && !store.OrderLocked)
             {
                 var hZoom = store.View?.portfolio?.holdings?.FirstOrDefault(h => h.companyId == _zoomCompany);
@@ -729,25 +747,30 @@ namespace BlackWhale.UI.View
             && CanPlan && Selection.HasSelection && Selection.SelectedIndex < 0 && Selection.End > Selection.Start;
         public string SaveReservation()
         {
-            if (!CanPlan || !Selection.HasSelection) return "지금은 예약할 수 없습니다.";
+            bool stock = _c.Store.Public?.stockSystem == true;
+            if (!CanPlan || !Selection.HasSelection) return stock ? "지금은 알람을 설정할 수 없습니다." : "지금은 예약할 수 없습니다.";
             int index = Selection.SelectedIndex;
             if (index >= 0)
             {
-                // 이미 같은 구간으로 정해져 있으면 다시 저장하지 않는다(바로 정하기 뒤 '예약하기'를 또 눌러도 중복 전송 없음)
+                // 이미 같은 구간으로 정해져 있으면 다시 저장하지 않는다(바로 정하기 뒤 버튼을 또 눌러도 중복 전송 없음)
                 var saved = _c.Store.TradePlans.Get(_companyId).Intervals;
                 if (index < saved.Length && saved[index].entryDay == Selection.Start && saved[index].exitDay == Selection.End)
-                    return "이미 정해진 구간입니다.";
+                    return stock ? "이미 설정된 알람입니다." : "이미 정해진 구간입니다.";
             }
             if (index < 0) index = _c.Store.TradePlans.Get(_companyId).Intervals.Length;
             string error = Selection.SelectedIndex >= 0 ? _c.Store.TradePlans.TryReplaceInterval(_companyId, index, Selection.Start, Selection.End)
                 : _c.Store.TradePlans.TryAddInterval(_companyId, Selection.Start, Selection.End);
             if (error == "") { Selection.SelectInterval(index, Selection.Start, Selection.End); DrawSelection(); _window.Refresh(); }
-            return error == "" ? Palette.GoodText("예약했습니다.") + " 선택한 기업이면 투자 마감 때 자동 적용됩니다." : Palette.BadText(ErrorMessages.ToKorean(error));
+            if (error != "") return Palette.BadText(ErrorMessages.ToKorean(error));
+            return stock
+                ? Palette.GoodText("알람을 설정했습니다.") + " 매매 중 해당 날짜에 도달하면 알림이 울립니다."
+                : Palette.GoodText("예약했습니다.") + " 선택한 기업이면 투자 마감 때 자동 적용됩니다.";
         }
-        /// <summary>고른 예약(매수·청산 구간)을 취소한다. 결과 문구를 돌려준다.</summary>
+        /// <summary>고른 예약/알람 구간을 취소한다. 결과 문구를 돌려준다.</summary>
         public string CancelSelected()
         {
-            if (!CanPlan || Selection.SelectedIndex < 0) return "취소할 예약을 먼저 고르세요.";
+            bool stock = _c.Store.Public?.stockSystem == true;
+            if (!CanPlan || Selection.SelectedIndex < 0) return stock ? "해제할 알람을 먼저 고르세요." : "취소할 예약을 먼저 고르세요.";
             int index = Selection.SelectedIndex, entry = Selection.Start, exit = Selection.End;
             var plans = _c.Store.TradePlans.Get(_companyId).Intervals;
             if (index >= plans.Length || plans[index].entryDay != entry || plans[index].exitDay != exit)
@@ -755,7 +778,10 @@ namespace BlackWhale.UI.View
             Selection.Clear();
             bool removed = index >= 0 && _c.Store.TradePlans.RemoveInterval(_companyId, index);
             DrawSelection(); _window.Refresh();
-            return removed ? entry + "→" + exit + "일 예약을 취소했습니다." : "이미 취소된 예약입니다.";
+            string rangeLabel = entry == exit ? entry + "일" : entry + "→" + exit + "일";
+            return stock
+                ? (removed ? rangeLabel + " 알람을 해제했습니다." : "이미 해제된 알람입니다.")
+                : (removed ? entry + "→" + exit + "일 예약을 취소했습니다." : "이미 취소된 예약입니다.");
         }
 
         /// <summary>확정 안 한 선택 구간 표시를 지운다. 지운 것이 있으면 true.</summary>
@@ -784,7 +810,12 @@ namespace BlackWhale.UI.View
             _seats.text = _c.Store.OwnSelections.Contains(_companyId) ? "<color=#A08A66><b>내 선택</b></color>" : "";
             _expand.interactable = _c.Store.View != null;
             var intervals = _c.Store.TradePlans.ChartIntervals(_c.Store.View, _c.Store.CurrentTurn, _companyId, _c.Store.OrderLocked);
-            _planLabel.text = _c.Store.OrderLocked ? (intervals.Length == 0 ? "" : "확정: " + string.Join(", ", intervals.Select(i => i.entryDay + "→" + i.exitDay + "일"))) : _c.Store.TradePlans.Summary(_companyId);
+            bool stock = _c.Store.Public?.stockSystem == true;
+            _planLabel.text = _c.Store.OrderLocked
+                ? (intervals.Length == 0 ? "" : "확정: " + string.Join(", ", intervals.Select(i => i.entryDay + "→" + i.exitDay + "일")))
+                : stock
+                    ? (intervals.Length == 0 ? "" : "알람: " + string.Join(", ", intervals.Select(i => i.entryDay == i.exitDay ? i.entryDay + "일" : i.entryDay + "→" + i.exitDay + "일")))
+                    : _c.Store.TradePlans.Summary(_companyId);
 
             var company = _c.Store.View?.companies?.FirstOrDefault(x => x.companyId == _companyId);
             var revealed = _c.Store.Revealed != null && _c.Store.RevealedTurn == _c.Store.CurrentTurn

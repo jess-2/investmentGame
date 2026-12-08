@@ -85,8 +85,9 @@ namespace BlackWhale.UI.View
                     canRandom ? Palette.Accent : Palette.Disabled, canRandom ? Color.white : Palette.DisabledText);
                 bool existingRandom = Selection.SelectedIndex >= 0;
                 bool canReserveRandom = activeRandom && Selection.HasSelection && (existingRandom ? CanCancel?.Invoke() == true : CanReserve?.Invoke() == true);
-                UiKit.SetButton(reserve, existingRandom ? "예약 취소" : "예약하기", canReserveRandom,
-                    canReserveRandom ? Palette.AccentSoft : Palette.Disabled, canReserveRandom ? Palette.Accent : Palette.DisabledText);
+                SetButtonStable(reserve, existingRandom ? "알람 해제" : "알람 설정", canReserveRandom,
+                    canReserveRandom ? (existingRandom ? Palette.Card : Palette.AccentSoft) : Palette.Disabled,
+                    canReserveRandom ? (existingRandom ? Palette.Bad : Palette.Accent) : Palette.DisabledText);
                 return;
             }
             int start = Math.Max(1, StartDay), count = Selection.HasSelection ? InformationWindowRules.NewDays(company, start, EndDay) : 0;
