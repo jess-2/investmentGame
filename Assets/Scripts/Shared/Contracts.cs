@@ -42,6 +42,8 @@ namespace BlackWhale.Shared
         public string drawLabel;
         /// <summary>실시간 경쟁 채팅 및 퀵 리액션 문구(최대 40자).</summary>
         public string chatText;
+        /// <summary>COMPLETE_PHASE가 완료하려는 대상 단계(단계 전환 경계 오인 방지).</summary>
+        public string phase;
     }
     [Serializable] public sealed class LobbySettings
     {
