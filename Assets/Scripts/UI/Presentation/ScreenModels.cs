@@ -48,6 +48,9 @@ namespace BlackWhale.UI.Presentation
         public string SwapAccountId;
         public int SwapReturnBps;
         public long SwapBonus;
+        /// <summary>교환 턴에 이 플레이어의 계좌를 대신 운용한 플레이어 ID·이름·변동률(bps).</summary>
+        public string SwapOperatorId, SwapOperatorName;
+        public int SwapOperatedReturnBps;
 
         public int RankDelta => PrevRank <= 0 ? 0 : PrevRank - Rank; // +면 상승
 
@@ -109,9 +112,17 @@ namespace BlackWhale.UI.Presentation
             model.Final = board.gameComplete;
             if (model.SwapTurn)
             {
-                var order = state.initialPlayerOrder ?? state.players?.Select(p => p.playerId).ToArray() ?? new string[0];
-                int rank = 0;
-                foreach (var p in model.Players.OrderBy(p => p.SwapReturnBps).ThenBy(p => System.Array.IndexOf(order, p.Id))) { p.Rank = ++rank; p.PrevRank = 0; }
+                // 교환 턴에도 자본(총자산) 기준 원래 순위를 유지하고, 각 계좌를 누가 운용해 몇 % 변동시켰는지 함께 연결한다.
+                foreach (var p in model.Players)
+                {
+                    var opRow = board.rows.FirstOrDefault(r => r != null && r.swapAccountId == p.Id);
+                    string opId = opRow?.playerId ?? SwapRules.ControllerOf(state, p.Id);
+                    if (string.IsNullOrEmpty(opId) || opId == p.Id) continue;
+                    var opPlayer = state?.players?.FirstOrDefault(x => x.playerId == opId);
+                    p.SwapOperatorId = opId;
+                    p.SwapOperatorName = string.IsNullOrEmpty(opPlayer?.displayName) ? opId : opPlayer.displayName;
+                    p.SwapOperatedReturnBps = opRow != null ? opRow.swapAccountReturnBps : p.TurnReturnBps;
+                }
             }
             model.WinnerId = board.winnerPlayerId ?? "";
             return model;
