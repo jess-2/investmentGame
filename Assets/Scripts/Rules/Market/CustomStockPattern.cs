@@ -13,6 +13,10 @@ namespace BlackWhale.Rules
         public BasePatternShape baseShape;
         public bool useCustomProbability;
         public double probabilityPercent;
+        public bool useRiskyProbability;
+        public double riskyProbabilityPercent;
+        public bool useStableProbability;
+        public double stableProbabilityPercent;
         public int amplitudeBps = 1000;
         public int startDay;
         public List<double> vertices = new List<double>();
@@ -21,12 +25,66 @@ namespace BlackWhale.Rules
         public int MinimumDays => Math.Max(0, vertices.Count - 1);
         public int TotalDays { get { int sum = 0; foreach (int days in segmentDays) sum += days; return sum; } }
 
+        public static bool IsRiskyCompany(string company)
+            => company == "AI" || company == "BIO" || company == "SPACE";
+
+        public bool HasCustomProbabilityFor(string company)
+        {
+            if (isBasePattern)
+            {
+                if (IsRiskyCompany(company) && useRiskyProbability) return true;
+                if (!IsRiskyCompany(company) && useStableProbability) return true;
+            }
+            return useCustomProbability;
+        }
+
+        public double CustomProbabilityFor(string company)
+        {
+            if (isBasePattern)
+            {
+                if (IsRiskyCompany(company) && useRiskyProbability) return riskyProbabilityPercent;
+                if (!IsRiskyCompany(company) && useStableProbability) return stableProbabilityPercent;
+            }
+            return probabilityPercent;
+        }
+
+        public void SetGroupProbability(bool riskyGroup, bool specify, double percent)
+        {
+            if (!isBasePattern)
+            {
+                useCustomProbability = specify;
+                probabilityPercent = specify ? percent : 0;
+                return;
+            }
+            if (useCustomProbability)
+            {
+                if (!useRiskyProbability) { useRiskyProbability = true; riskyProbabilityPercent = probabilityPercent; }
+                if (!useStableProbability) { useStableProbability = true; stableProbabilityPercent = probabilityPercent; }
+                useCustomProbability = false;
+                probabilityPercent = 0;
+            }
+            if (riskyGroup)
+            {
+                useRiskyProbability = specify;
+                riskyProbabilityPercent = specify ? percent : 0;
+            }
+            else
+            {
+                useStableProbability = specify;
+                stableProbabilityPercent = specify ? percent : 0;
+            }
+        }
+
         public void Validate()
         {
             if (!Enum.IsDefined(typeof(BasePatternShape), baseShape)) throw new ArgumentException("알 수 없는 기본 패턴 규칙입니다.");
             if (Array.IndexOf(InvestmentRules.CompanyIds, companyId) < 0) throw new ArgumentException("Unknown company.");
             if (useCustomProbability && (double.IsNaN(probabilityPercent) || double.IsInfinity(probabilityPercent) || probabilityPercent < 0 || probabilityPercent > 100))
                 throw new ArgumentException("패턴 확률은 0~100%입니다.");
+            if (useRiskyProbability && (double.IsNaN(riskyProbabilityPercent) || double.IsInfinity(riskyProbabilityPercent) || riskyProbabilityPercent < 0 || riskyProbabilityPercent > 100))
+                throw new ArgumentException("위험형 패턴 확률은 0~100%입니다.");
+            if (useStableProbability && (double.IsNaN(stableProbabilityPercent) || double.IsInfinity(stableProbabilityPercent) || stableProbabilityPercent < 0 || stableProbabilityPercent > 100))
+                throw new ArgumentException("안정형 패턴 확률은 0~100%입니다.");
             if (vertices == null || segmentDays == null || vertices.Count < 2 || segmentDays.Count != vertices.Count - 1)
                 throw new ArgumentException("두 개 이상의 점을 하나의 꺾은선으로 연결하세요.");
             if (isBasePattern && (baseShape == BasePatternShape.M || baseShape == BasePatternShape.W) && vertices.Count < 5)
@@ -116,7 +174,10 @@ namespace BlackWhale.Rules
         }
 
         public CustomStockPattern Copy() => new CustomStockPattern { id = id, name = name, companyId = companyId,
-            enabled = enabled, isBasePattern = isBasePattern, baseShape = baseShape, useCustomProbability = useCustomProbability, probabilityPercent = probabilityPercent,
+            enabled = enabled, isBasePattern = isBasePattern, baseShape = baseShape,
+            useCustomProbability = useCustomProbability, probabilityPercent = probabilityPercent,
+            useRiskyProbability = useRiskyProbability, riskyProbabilityPercent = riskyProbabilityPercent,
+            useStableProbability = useStableProbability, stableProbabilityPercent = stableProbabilityPercent,
             amplitudeBps = amplitudeBps, startDay = startDay, vertices = new List<double>(vertices), segmentDays = new List<int>(segmentDays) };
 
         public static CustomStockPattern Preset(string company, int preset)
@@ -147,9 +208,10 @@ namespace BlackWhale.Rules
 
         public void UpgradeLegacy()
         {
-            if (registeredVersion >= 2) return;
+            if (registeredVersion >= 3) return;
             int[] presets = { 3, 0, 1, 2 };
             string[] ids = { "builtin-rectangle", "builtin-m", "builtin-w", "builtin-flag" };
+            double[] stableDefaults = { 30, 10, 40, 20 };
             var defaults = new List<CustomStockPattern>();
             for (int i = 0; i < presets.Length; i++)
                 if (registeredVersion < 1 && !patterns.Exists(p => p.id == ids[i]))
@@ -159,14 +221,24 @@ namespace BlackWhale.Rules
                     defaults.Add(pattern);
                 }
             patterns.InsertRange(0, defaults);
+            bool hasAnyStableOverride = patterns.Exists(p => p.isBasePattern && p.useStableProbability);
             foreach (var pattern in patterns)
             {
                 int index = Array.IndexOf(ids, pattern.id);
                 if (pattern.isBasePattern && index >= 0)
-                    pattern.baseShape = new[] { BasePatternShape.Rectangle, BasePatternShape.M, BasePatternShape.W, BasePatternShape.Flag }[index];
+                {
+                    if (registeredVersion < 2)
+                        pattern.baseShape = new[] { BasePatternShape.Rectangle, BasePatternShape.M, BasePatternShape.W, BasePatternShape.Flag }[index];
+                    if (registeredVersion < 3 && !hasAnyStableOverride)
+                    {
+                        pattern.useStableProbability = true;
+                        pattern.stableProbabilityPercent = stableDefaults[index];
+                    }
+                }
             }
             if (baseSettings == null) baseSettings = new BasePatternSettings();
-            registeredVersion = 2;
+            baseSettings.EnsureRuleDefaults();
+            registeredVersion = 3;
         }
         public StockVolatilitySettings volatility = new StockVolatilitySettings();
         public BasePatternSettings baseSettings = new BasePatternSettings();
@@ -174,7 +246,7 @@ namespace BlackWhale.Rules
         {
             var copy = new StockPatternLibrary { registeredVersion = registeredVersion, volatility = (volatility ?? new StockVolatilitySettings()).Copy(),
                 baseSettings = (baseSettings ?? new BasePatternSettings()).Copy() };
-            foreach (var pattern in patterns) { if (Array.IndexOf(InvestmentRules.CompanyIds, pattern.companyId) < 0) continue; pattern.Validate(); copy.patterns.Add(pattern.Copy()); }
+            foreach (var pattern in patterns) { pattern.Validate(); copy.patterns.Add(pattern.Copy()); }
             foreach (string company in InvestmentRules.CompanyIds) copy.Probabilities(company);
             return copy;
         }
@@ -194,17 +266,17 @@ namespace BlackWhale.Rules
             foreach (var pattern in available)
             {
                 pattern.Validate();
-                if (!pattern.isBasePattern && pattern.useCustomProbability) specified += pattern.probabilityPercent;
+                if (pattern.HasCustomProbabilityFor(company)) specified += pattern.CustomProbabilityFor(company);
                 else automatic++;
             }
-            if (specified > 100 + .00000001) throw new ArgumentException("추가 패턴의 지정 확률 합계는 100% 이하여야 합니다.");
+            if (specified > 100 + .00000001) throw new ArgumentException("지정 확률 합계는 100% 이하여야 합니다.");
             var probabilities = new double[available.Count];
             if (available.Count == 0) return probabilities;
-            if (automatic == 0 && Math.Abs(specified - 100) > .00000001) throw new ArgumentException("기본 패턴이 없으면 사용자 확률 합계는 100%여야 합니다.");
+            if (automatic == 0 && Math.Abs(specified - 100) > .00000001) throw new ArgumentException("모든 패턴의 확률을 지정한 경우 합계는 100%여야 합니다.");
             double share = automatic > 0 ? Math.Max(0, 100 - specified) / automatic : 0;
             for (int i = 0; i < probabilities.Length; i++) probabilities[i] = share;
             for (int i = 0; i < available.Count; i++)
-                if (!available[i].isBasePattern && available[i].useCustomProbability) probabilities[i] = available[i].probabilityPercent;
+                if (available[i].HasCustomProbabilityFor(company)) probabilities[i] = available[i].CustomProbabilityFor(company);
             return probabilities;
         }
 
@@ -250,6 +322,8 @@ namespace BlackWhale.Rules
                 sample.Pattern = (StockPatternKind)Math.Max(0, kind);
             }
             var settings = volatilityOverride ?? volatility ?? new StockVolatilitySettings();
+            if (generated && company == "BANK" && !hiddenOverride.HasValue)
+                return BaseStockPatternGenerator.GenerateBank(seed, turn, settings, baseSettings, sample);
             return generated ? BaseStockPatternGenerator.Generate(selected, seed, turn, company, settings, baseSettings, sample, hiddenOverride)
                 : selected.GenerateTimeline(company, turn, settings, out _);
         }

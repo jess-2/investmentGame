@@ -172,7 +172,7 @@ namespace BlackWhale.Rules
             if (input == null || input.Length > InvestmentRules.CompanyIds.Length || input.Any(i => i == null || !market.HasCompany(i.companyId)))
                 return new RuleResult(ErrorCodes.InvalidCompany);
             if (input.Select(i => i.companyId).Distinct().Count() != input.Length) return new RuleResult(ErrorCodes.DuplicateCompany);
-            if (StockEnabled && input.Any(i => context.Phase == Protocol.Investment && StockHoldings(context.PlayerId)[i.companyId] == 0))
+            if (StockEnabled && input.Any(i => i.companyId != "BANK" && context.Phase == Protocol.Investment && StockHoldings(context.PlayerId)[i.companyId] == 0))
                 return new RuleResult(ErrorCodes.InvalidCompany);
             foreach (var i in input)
             {
@@ -263,8 +263,12 @@ namespace BlackWhale.Rules
                     .SelectMany(p => p.own.Investments.Where(i => i.companyId == id).Select(i => new RevealedInvestment {
                         playerId = p.player, returnBps = StockEnabled ? StockHistoryRate(p.player, id, context.Turn) : Settlement.CompanyReturnBps(book, i, rules),
                         shares = StockEnabled ? StockSharesForHistory(p.player, id, context.Turn) : 0,
-                        intervals = i.intervals.Select(v => new RevealedTrade { entryDay = v.entryDay, exitDay = v.exitDay,
-                            returnBps = book.ChangeBps(id, v.exitDay) - book.ChangeBps(id, StockEnabled || rules.entryAtOpen ? Math.Max(0, v.entryDay - 1) : v.entryDay) }).ToArray()
+                        // 주식 모드 보유 구간 [entryDay, exitDay]는 entryDay-1 종가 → exitDay 종가의 퍼센트포인트 합산(공매도는 부호 반전)
+                        intervals = i.intervals.Select(v => {
+                            int rawDiff = book.ChangeBps(id, v.exitDay) - book.ChangeBps(id, StockEnabled || rules.entryAtOpen ? Math.Max(0, v.entryDay - 1) : v.entryDay);
+                            if (StockEnabled && StockWasShort(p.player, id, context.Turn)) rawDiff = -rawDiff;
+                            return new RevealedTrade { entryDay = v.entryDay, exitDay = v.exitDay, returnBps = rawDiff };
+                        }).ToArray()
                     })).ToArray() }).ToArray();
         }
 
@@ -297,6 +301,7 @@ namespace BlackWhale.Rules
             // Compute everything first, then apply, so a failure never leaves half-updated assets.
             PlayerSettlement[] results = players.Select(id =>
                 StockEnabled ? SettleStockPlayer(id) : Settlement.SettlePlayer(id, turnStartAssets[id], costs[id], orders[id], market, rules)).ToArray();
+            if (StockEnabled) ApplySwapBonus(results);
 
             foreach (PlayerSettlement r in results)
             {
@@ -323,8 +328,10 @@ namespace BlackWhale.Rules
             {
                 playerId = p.playerId, startingAssets = p.startingAssets, profit = p.profit,
                 endingAssets = p.endingAssets, turnReturnBps = p.turnReturnBps,
+                baseProfit = p.baseProfit, augmentBonus = p.augmentBonus,
                 companyProfits = p.companyProfits.Select(c => new CompanyProfit { companyId = c.companyId,
-                    allocatedAssets = c.allocatedAssets, profit = c.profit, returnBps = c.returnBps }).ToList()
+                    allocatedAssets = c.allocatedAssets, profit = c.profit,
+                    baseProfit = c.baseProfit, augmentBonus = c.augmentBonus, returnBps = c.returnBps }).ToList()
             }).ToArray() : null;
         }
 
@@ -375,23 +382,38 @@ namespace BlackWhale.Rules
                     playerId = r.Key,
                     totalAssets = assets[r.Key],
                     turnReturnBps = lastTurnReturn[r.Key],
+                    bestTurnReturnBps = bestTurnReturn.TryGetValue(r.Key, out var best) ? best : lastTurnReturn[r.Key],
+                    hasBestTurnReturn = true,
                     cumulativeProfit = assets[r.Key] - rules.initialAssets,
                     cumulativeReturnBps = Settlement.ReturnBps(rules.initialAssets, assets[r.Key]),
-                    returnHistory = history[r.Key].Select(h => new ReturnPoint { turn = h.turn, returnBps = h.returnBps }).ToArray()
+                    turnBaseProfit = settledPlayers.TryGetValue(turn, out var detail) ? detail.FirstOrDefault(p => p.playerId == r.Key)?.baseProfit ?? 0 : 0,
+                    augmentBonus = settledPlayers.TryGetValue(turn, out detail) ? detail.FirstOrDefault(p => p.playerId == r.Key)?.augmentBonus ?? 0 : 0,
+                    augmentBonusReturnBps = AugmentBonusRate(r.Key),
+                    returnHistory = history[r.Key].Select(h => new ReturnPoint { turn = h.turn, returnBps = h.returnBps }).ToArray(),
+                    swapAccountId = SwapAccountOf(r.Key), swapAccountProfit = SwapProfitOf(r.Key), swapBonus = SwapBonusOf(r.Key), swapAccountReturnBps = SwapReturnOf(r.Key)
                 }).ToArray()
             };
         }
 
         // ---------------- helpers ----------------
 
+        private int AugmentBonusRate(string player)
+        {
+            if (!settledPlayers.TryGetValue(turn, out var results)) return 0;
+            var result = results.FirstOrDefault(p => p.playerId == player);
+            return result == null ? 0 : Settlement.ReturnBps(result.startingAssets, result.startingAssets + result.augmentBonus);
+        }
+
         private static Scoreboard CopyBoard(Scoreboard board)
         {
             return new Scoreboard { turn = board.turn, phase = board.phase, rankingFinalForTurn = board.rankingFinalForTurn,
                 gameComplete = board.gameComplete, winnerPlayerId = board.winnerPlayerId,
                 rows = board.rows.Select(r => new ScoreRow { rank = r.rank, playerId = r.playerId,
-                    totalAssets = r.totalAssets, turnReturnBps = r.turnReturnBps, cumulativeProfit = r.cumulativeProfit,
+                    totalAssets = r.totalAssets, turnReturnBps = r.turnReturnBps, bestTurnReturnBps = r.bestTurnReturnBps, hasBestTurnReturn = r.hasBestTurnReturn, cumulativeProfit = r.cumulativeProfit,
                     cumulativeReturnBps = r.cumulativeReturnBps,
-                    returnHistory = r.returnHistory.Select(h => new ReturnPoint { turn = h.turn, returnBps = h.returnBps }).ToArray()
+                    turnBaseProfit = r.turnBaseProfit, augmentBonus = r.augmentBonus, augmentBonusReturnBps = r.augmentBonusReturnBps,
+                    returnHistory = r.returnHistory.Select(h => new ReturnPoint { turn = h.turn, returnBps = h.returnBps }).ToArray(),
+                    swapAccountId = r.swapAccountId, swapAccountProfit = r.swapAccountProfit, swapBonus = r.swapBonus, swapAccountReturnBps = r.swapAccountReturnBps
                 }).ToArray() };
         }
 

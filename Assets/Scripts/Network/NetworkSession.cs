@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Threading;
 using System.Threading.Tasks;
 using BlackWhale.Flow;
@@ -59,6 +59,7 @@ namespace BlackWhale.Network
         public bool SetBotProfile(string playerId, string difficulty, string personality) => IsHost && hostedRoom.SetBotProfile(playerId, difficulty, personality);
         public bool SetBotDifficulty(string difficulty) => IsHost && hostedRoom.SetBotDifficulty(difficulty);
         public bool RemoveLobbyBot(string playerId) => IsHost && hostedRoom.RemoveLobbyBot(playerId);
+        public bool KickLobbyPlayer(string playerId) => IsHost && server.KickLobbyPlayer(playerId);
         public void ReleaseDisconnectedLobbySlots() { if (IsHost) hostedRoom.ReleaseDisconnectedLobbySlots(); }
         public bool SetGamePaused(bool paused)
         {
@@ -87,7 +88,12 @@ namespace BlackWhale.Network
             if (closing) return;
             closing = true;
             lifetime.Cancel();
-            DisconnectClient();
+            if (Client != null)
+            {
+                Client.MessageReceived -= OnMessage;
+                Client.Leave();
+                Client = null;
+            }
             server?.Dispose(); server = null;
             hostedRoom = null;
         }

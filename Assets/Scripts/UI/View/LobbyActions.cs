@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 
 namespace BlackWhale.UI.View
 {
@@ -9,6 +9,7 @@ namespace BlackWhale.UI.View
         public Func<bool, bool> SetPaused;
         public Func<BlackWhale.UI.Presentation.BotDifficulty, bool> SetDifficulty;
         public Func<string, string, string, bool> SetBotProfile;
+        public Func<string, bool> KickPlayer;
         public bool Busy;
         public string Status = "";
     }

@@ -22,6 +22,7 @@ namespace BlackWhale.UI.View
                 case UiSound.Kind.Warning: return Warning();
                 case UiSound.Kind.ResultGood: return ResultGood();
                 case UiSound.Kind.ResultBad: return ResultBad();
+                case UiSound.Kind.Alarm: return Alarm();
                 default: return Click(p);
             }
         }
@@ -116,6 +117,24 @@ namespace BlackWhale.UI.View
             Pluck(b, 0.04, 196, 0.32, 0.28);
             Pluck(b, 0.16, 146.83, 0.28, 0.24);
             return Finish(b, 0.68);
+        }
+
+        // 차트 알람: 설정한 날짜(시작·종료)에 도달했을 때 울리는 맑은 2연타 알림 종소리('띠링- 띠링-').
+        private static float[] Alarm()
+        {
+            var b = new float[Len(0.60)];
+            double low = 1174.66;  // D6
+            double high = 1760.00; // A6
+            Tone(b, 0.00, low, 0.14, 0.22, 12, 2.0);
+            Bell(b, 0.00, low, 0.18, 0.24);
+            Tone(b, 0.085, high, 0.18, 0.24, 10, 2.0);
+            Bell(b, 0.085, high, 0.22, 0.26);
+            Tone(b, 0.22, low, 0.14, 0.20, 12, 2.0);
+            Bell(b, 0.22, low, 0.18, 0.22);
+            Tone(b, 0.305, high, 0.24, 0.26, 8, 2.0);
+            Bell(b, 0.305, high, 0.28, 0.28);
+            Room(b, 0.28);
+            return Finish(b, 0.80);
         }
 
         // ---------------------------------------------------------------- 재료

@@ -18,6 +18,7 @@ namespace BlackWhale.UI.View
         private Text feedback;
         private Button close, complete;
         private Page page;
+        public bool IsOpen => page != Page.None;
         private string phaseKey = "", signature, abilityDraft = "", endReason = "";
         private int selectedSlot = -1;
         private AuctionModel auctionDraft, lastAuction;
@@ -46,7 +47,7 @@ namespace BlackWhale.UI.View
             string[] labels = { "전광판", "입찰 결과", "내 능력" };
             Page[] pages = { Page.Board, Page.Auction, Page.Ability };
             if (controller.Store.Public?.stockSystem == true)
-            { labels = new[] { "전광판", "공개된 배치", "게임 규칙" }; pages = new[] { Page.Board, Page.Auction, Page.Ability }; }
+            { labels = new[] { "전광판", "주식 현황", "내 증강" }; pages = new[] { Page.Board, Page.Auction, Page.Ability }; }
             for (int i = 0; i < labels.Length; i++)
             {
                 Page target = pages[i];
@@ -105,7 +106,7 @@ namespace BlackWhale.UI.View
             }
             var view = store.View;
             if (store.EndReason != endReason)
-            { endReason = store.EndReason; if (!string.IsNullOrEmpty(endReason)) page = Page.Board; }
+            { endReason = store.EndReason; if (!string.IsNullOrEmpty(endReason) && endReason != ErrorCodes.Kicked) page = Page.Board; }
             string nextSignature = nextPhase + "|" + page + "|" + view?.turn + "|" + view?.ability?.selectedId + "|" + view?.ability?.freeInformationCredits
                 + "|" + view?.auction?.confirmed + "|" + string.Join(",", (state.players ?? Array.Empty<Player>()).Where(p => p.isBot).Select(p => p.playerId + ":" + p.botDifficulty + ":" + p.botPersonality)) + "|" + string.Join(",", view?.inventory ?? new string[0])
                 + "|" + store.HasPending(CommandTypes.SelectAbility) + "|" + store.HasPending(CommandTypes.SubmitBid)
@@ -127,7 +128,7 @@ namespace BlackWhale.UI.View
             complete.name = state.phase == Protocol.AbilitySelection ? "DefaultAbilities" : "CompleteResult";
             UiKit.SetButton(complete, state.phase == Protocol.AbilitySelection ? "미선택자는 첫 후보로 진행" : "정산 확인 · 완료",
                 controller.CanFinishPhase(), Palette.Accent, Color.white);
-            feedback.text = endReason == "GAME_COMPLETE" ? (state.stockSystem ? StockRules.Turns : 10) + "턴 게임이 종료되었습니다. 서버가 확정한 최종 결과입니다."
+            feedback.text = endReason == "GAME_COMPLETE" ? (state.totalTurns > 0 ? state.totalTurns : 10) + "턴 게임이 종료되었습니다. 서버가 확정한 최종 결과입니다."
                 : !connected ? ErrorMessages.ToKorean(endReason) : store.LastError != null ? ErrorMessages.ToKorean(store.LastError.ErrorCode)
                 : ""; // '실제 게임 상태 · …' 같은 안내 문구는 표시하지 않음
             UiKit.Clear(content); abilityScreen = null; auctionScreen = null;
@@ -139,7 +140,7 @@ namespace BlackWhale.UI.View
                 case Page.Ability:
                     if (state.stockSystem)
                     {
-                        Message("<b>게임 규칙</b>\n\n투자말 3개 · 정보 공유 120초\n비공개 선택 10초 → 5일 시장 공개 2초 · 총 6구간\n\nAUTO·FOOD: 5일마다 상승·하락, HIDDEN에서 등락 횟수를 짝수로 맞춥니다.\nAI: 초기 상승·하락 50%. 매 구간 참여 인원과 하락 반등(+10%p)으로 다음 확률을 누적하며 하락해도 초기화하지 않습니다. 회수 후 재투자할 수 있습니다.\nBIO: 평소 ±1%p · Lightening +200%p (30일당 최대 1회)\n\nAUTO·FOOD는 정보 카드를, AI·BIO는 찌라시를 주고받을 수 있습니다.\n계획 통보는 자동 주문이 아닙니다. 증강은 현재 비활성화되어 있습니다.");
+                        Message("<b>내 증강</b>\n\n" + string.Join("\n\n", (view?.portfolio?.augments ?? new string[0]).Select(id => StockRules.Category(id) + "\n<b>" + StockRules.Name(id) + "</b>\n" + StockRules.Description(id))) + "\n\n증강은 매 턴 시작에 새로 고르고 그 턴에만 적용됩니다(최대 1개). 5턴(교환 턴)에는 증강이 없습니다. 한 번 고른 증강은 다시 나오지 않습니다.");
                         break;
                     }
                     var ability = LiveScreenModels.Ability(state, view, abilityDraft, store.HasPending(CommandTypes.SelectAbility), seconds);
@@ -152,8 +153,8 @@ namespace BlackWhale.UI.View
                 case Page.Auction:
                     if (state.stockSystem)
                     {
-                        Message("<b>최근 공개된 투자말 배치</b>\n비공개 선택 중에는 직전 구간 배치를 표시합니다.\n\n" + string.Join("\n\n", (state.shareMarket ?? new CompanyShareState[0]).Select(c =>
-                            "<b>" + c.companyId + "</b>\n" + string.Join("   ", c.owners.Select(v => v.playerId + " " + v.shares + "개")))));
+                        Message("<b>기업별 주식 보유 현황</b>\n\n" + string.Join("\n\n", (state.shareMarket ?? new CompanyShareState[0]).Select(c =>
+                            "<b>" + c.companyId + "</b>" + (c.companyId == "BANK" ? " · 자동 예금\n" : " · 잔여 ■ ×" + (c.totalShares - c.owners.Sum(v => Math.Abs(v.shares) + v.reserved)) + "\n") + string.Join("   ", c.owners.Select(v => LiveScreenModels.Name(state, v.playerId) + " " + (v.shares < 0 ? "매도 " + (-v.shares) + "주" : v.shares + "주"))))));
                         break;
                     }
                     if (state.phase == Protocol.Auction)
@@ -215,14 +216,14 @@ namespace BlackWhale.UI.View
                 rowTransform.anchorMin = new Vector2(0, 1);
                 rowTransform.anchorMax = new Vector2(1, 1);
                 rowTransform.pivot = new Vector2(.5f, 1);
-                float top = 92 + i * 118;
-                rowTransform.offsetMin = new Vector2(24, -top - 100);
+                float top = 92 + i * 158;
+                rowTransform.offsetMin = new Vector2(24, -top - 140);
                 rowTransform.offsetMax = new Vector2(-24, -top);
 
                 var artwork = AugmentArtwork.Create(row.transform, id, 82);
                 UiKit.Place(artwork, new Vector2(0, .5f), new Vector2(0, .5f), new Vector2(12, 0), new Vector2(82, 82));
                 var detail = UiKit.Label(row.transform,
-                    "<size=18><b>" + StockRules.Name(id) + "</b></size>\n" + StockRules.Description(id),
+                    StockRules.Category(id) + "\n<size=18><b>" + StockRules.Name(id) + "</b></size>\n" + StockRules.Description(id),
                     14, Palette.Text, TextAnchor.MiddleLeft);
                 UiKit.Stretch(detail.rectTransform, 112, 12, 14, 12);
             }

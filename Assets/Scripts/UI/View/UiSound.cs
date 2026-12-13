@@ -13,10 +13,18 @@ namespace BlackWhale.UI.View
 {
     public static class UiSound
     {
-        public enum Kind { Click, Buy, Sell, Coin, Turn, Warning, ResultGood, ResultBad }
+        public enum Kind { Click, Buy, Sell, Coin, Turn, Warning, ResultGood, ResultBad, Alarm }
 
         /// <summary>전체 효과음 크기(0~1). 0이면 끈다.</summary>
         public static float Volume = 0.9f;
+        public const string VolumePreferenceKey = "BlackWhale.EffectsVolume";
+
+        public static void SetVolume(float volume)
+        {
+            Volume = Mathf.Clamp01(volume);
+            PlayerPrefs.SetFloat(VolumePreferenceKey, Volume);
+            if (_source != null) _source.volume = Volume;
+        }
 
         private static AudioSource _source;
         private static readonly Dictionary<int, AudioClip> Clips = new Dictionary<int, AudioClip>();
@@ -31,6 +39,7 @@ namespace BlackWhale.UI.View
             _source = null;
             Clips.Clear();
             _lastClickTime = -1f;
+            Volume = Mathf.Clamp01(PlayerPrefs.GetFloat(VolumePreferenceKey, .9f));
         }
 
         public static void Play(Kind kind)
@@ -49,7 +58,8 @@ namespace BlackWhale.UI.View
                 // 버튼·코인은 같은 소리를 살짝 다른 높이로 번갈아 내서 덜 기계적으로 들리게
                 int variants = kind == Kind.Click ? 3 : kind == Kind.Coin ? 2 : 1;
                 _variant = (_variant + 1) % 6;
-                source.PlayOneShot(Clip(kind, _variant % variants), kind == Kind.Click ? Volume * 0.8f : Volume);
+                source.volume = Mathf.Clamp01(Volume);
+                source.PlayOneShot(Clip(kind, _variant % variants), kind == Kind.Click ? 0.8f : 1f);
             }
             catch (Exception e)
             {

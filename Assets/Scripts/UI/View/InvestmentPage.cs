@@ -24,6 +24,10 @@ namespace BlackWhale.UI.View
         private readonly RectTransform _body;
         private readonly StockSystemPage _stockPage;
         public System.Action<string> OpenStockPlan;
+        /// <summary>증강 선택 화면의 '차트 보기' 버튼.</summary>
+        public System.Action ShowChart;
+        /// <summary>차트 알람 등 상단에 띄울 짧은 알림 배너.</summary>
+        public System.Action<string> ShowAlertBanner;
 
         private InvestmentDraft _draft;
         private int _draftTurn = -1;
@@ -35,6 +39,7 @@ namespace BlackWhale.UI.View
         private readonly Text[] _lobbyRowLabels = new Text[4];
         private readonly Image[] _lobbyRowFrames = new Image[4], _lobbyRowFills = new Image[4];
         private readonly Dictionary<string, Dropdown[]> _lobbyDropdowns = new Dictionary<string, Dropdown[]>();
+        private readonly Dictionary<string, Button> _lobbyKickButtons = new Dictionary<string, Button>();
         private Button _lobbyReady, _lobbyFill, _lobbyRemove;
         private Text _lobbyStatus, _lobbyTitle;
 
@@ -46,13 +51,13 @@ namespace BlackWhale.UI.View
         {
             var sb = new System.Text.StringBuilder();
             sb.Append(s.stockSystem).Append('|').Append(s.windowInformation).Append('|')
-              .Append(_c.IsHost).Append('|').Append(_c.LocalPlayerId).Append('|').Append(_lobby != null).Append('|');
+              .Append(_c.IsHost).Append('|').Append(_c.LocalPlayerId).Append('|').Append(_lobby != null).Append('|').Append(_lobby?.KickPlayer != null).Append('|');
             var ls = s.lobbySettings;
             if (ls != null) sb.Append(ls.earlyTurnCoins).Append(',').Append(ls.lateTurnCoins).Append(',').Append(ls.publicRevealDays).Append(',')
                 .Append(ls.daySeconds).Append(',').Append(ls.informationStartDay).Append(',').Append(ls.informationEndDay).Append(',').Append(ls.scatteredPublicDays);
             if (s.players != null)
                 foreach (var p in s.players)
-                    if (p != null) sb.Append('|').Append(p.playerId).Append(',').Append(p.isBot);
+                    if (p != null) sb.Append('|').Append(p.playerId).Append(',').Append(p.isBot).Append(',').Append(p.displayName ?? "");
             return sb.ToString();
         }
 
@@ -64,7 +69,7 @@ namespace BlackWhale.UI.View
             for (int i = 0; i < 4; i++)
             {
                 var p = i < players.Length ? players[i] : null;
-                if (_lobbyRowLabels[i] != null) _lobbyRowLabels[i].text = LobbyRowText(p);
+                if (_lobbyRowLabels[i] != null) _lobbyRowLabels[i].text = LobbyRowText(s, p);
                 if (_lobbyRowFrames[i] != null) _lobbyRowFrames[i].color = p == null ? Palette.ChartFrame : Palette.CardBorder;
                 if (_lobbyRowFills[i] != null) _lobbyRowFills[i].color = p == null ? Palette.Disabled : Palette.Card;
                 if (p != null && p.isBot && _lobbyDropdowns.TryGetValue(p.playerId, out var dd))
@@ -73,6 +78,8 @@ namespace BlackWhale.UI.View
                     SetDropdown(dd[0], new[] { "Adventurous", "Stable", "Strategic" }, p.botPersonality, editable);
                     SetDropdown(dd[1], new[] { "Easy", "Normal", "Hard" }, p.botDifficulty, editable);
                 }
+                if (p != null && _lobbyKickButtons.TryGetValue(p.playerId, out var kick))
+                    kick.interactable = _lobby != null && !_lobby.Busy;
             }
             if (_lobbyReady != null)
             {
@@ -94,10 +101,10 @@ namespace BlackWhale.UI.View
             if (d.interactable != editable) d.interactable = editable;
         }
 
-        private string LobbyRowText(Player p) => p == null
+        private string LobbyRowText(PublicState s, Player p) => p == null
             ? "<color=#B39C74>빈 자리 · 접속 대기</color>"
-            : "<color=#" + ColorUtility.ToHtmlStringRGB(Palette.Player(p.playerId)) + ">■</color>  <b>" + p.playerId + "</b>  "
-              + (p.isBot ? "  <size=11>BOT</size>" : "") + (p.playerId == _c.LocalPlayerId ? " (나)" : "") + (p.playerId == "P1" ? "  <size=11>방장</size>" : "")
+            : "<color=#" + ColorUtility.ToHtmlStringRGB(Palette.Player(p.playerId)) + ">■</color>  <b>" + LiveScreenModels.Name(s, p.playerId) + "</b>  "
+              + (p.playerId == _c.LocalPlayerId ? " (나)" : "") + (p.playerId == "P1" ? "  <size=11>방장</size>" : "")
               + "      " + (!p.connected ? Palette.BadText("연결 끊김") : p.ready ? "<color=#5CD17A><b>준비 완료</b></color>" : "<color=#B39C74>준비 전</color>");
 
         // 날짜 입력 중에는 화면 전체를 다시 그리지 않고 아래 요소만 바로 갱신한다
@@ -127,7 +134,12 @@ namespace BlackWhale.UI.View
 
             _body = UiKit.Rect(page, "Body");
             UiKit.Stretch(_body, 0, 34, 0, 0);
-            _stockPage = new StockSystemPage(_body, _c) { OpenPlan = id => OpenStockPlan?.Invoke(id) };
+            _stockPage = new StockSystemPage(_body, _c)
+            {
+                OpenPlan = id => OpenStockPlan?.Invoke(id),
+                ShowChart = () => ShowChart?.Invoke(),
+                ShowAlertBanner = message => ShowAlertBanner?.Invoke(message)
+            };
         }
 
         public void Refresh()
@@ -154,7 +166,7 @@ namespace BlackWhale.UI.View
             _status.text = s.turn + "턴 · " + PhaseNames.Korean(s.phase) + "   ·   내 선택: " + mine;
             if (s.stockSystem && s.phase != Protocol.Lobby)
             {
-                _status.text = s.turn + "/" + (s.stockSystem ? StockRules.Turns : 10) + "턴 · " + PhaseNames.ForState(s) + " · 투자말 " + (_c.Store.View?.portfolio?.usedSlots ?? 0) + "/3개";
+                _status.text = s.turn + "/" + s.totalTurns + "턴 · " + PhaseNames.ForState(s) + " · 보유 " + (_c.Store.View?.portfolio?.usedSlots ?? 0) + "/30칸";
                 _stockPage.Build(); return;
             }
 
@@ -207,7 +219,7 @@ namespace BlackWhale.UI.View
 
             var title = UiKit.Label(root, "<b>참가자</b>  <size=12>" + (s.players?.Length ?? 0) + " / 4명</size>", 18, Palette.Text, TextAnchor.UpperLeft);
             UiKit.Stretch(title.rectTransform, 24, 18, 24, 0);
-            _lobbyTitle = title; _lobbyDropdowns.Clear(); _lobbyReady = _lobbyFill = _lobbyRemove = null; _lobbyStatus = null;
+            _lobbyTitle = title; _lobbyDropdowns.Clear(); _lobbyKickButtons.Clear(); _lobbyReady = _lobbyFill = _lobbyRemove = null; _lobbyStatus = null;
 
             var players = s.players ?? new Player[0];
             bool configurable = s.stockSystem && s.windowInformation;
@@ -225,14 +237,27 @@ namespace BlackWhale.UI.View
                     row.rectTransform.offsetMin = new Vector2(20, -106 - i * 54); row.rectTransform.offsetMax = new Vector2(-8, -60 - i * 54);
                 }
                 // 글자 크기 자동 맞춤(best fit)은 쓰지 않음: 폰트 글자판을 계속 다시 만들어 글자가 깜박였음
-                var label = UiKit.Label(row.transform, LobbyRowText(p), 14, Palette.Text, TextAnchor.MiddleLeft);
+                var label = UiKit.Label(row.transform, LobbyRowText(s, p), 14, Palette.Text, TextAnchor.MiddleLeft);
                 label.horizontalOverflow = HorizontalWrapMode.Overflow;
                 _lobbyRowLabels[i] = label;
-                UiKit.Stretch(label.rectTransform, 16, 0, 16, 0);
+                bool canKick = p != null && _c.IsHost && p.playerId != "P1" && _lobby?.KickPlayer != null;
+                float rightInset = canKick ? 68 : 16;
+                UiKit.Stretch(label.rectTransform, 16, 0, rightInset, 0);
                 if (p?.isBot == true) {
-                    UiKit.Stretch(label.rectTransform, 16, 0, 16, 24);
+                    UiKit.Stretch(label.rectTransform, 16, 0, rightInset, 24);
                     bool editable = _c.IsHost && p.connected && _lobby?.Busy == false && _lobby.SetBotProfile != null;
                     _lobbyDropdowns[p.playerId] = new[] { BotProfileDropdown(row.rectTransform, p, true, editable), BotProfileDropdown(row.rectTransform, p, false, editable) };
+                }
+                if (canKick) {
+                    string targetId = p.playerId;
+                    var kick = UiKit.Button(row.transform, "강퇴", p.isBot ? 11 : 12, Palette.Maroon, Palette.MaroonText, () => _lobby.KickPlayer?.Invoke(targetId));
+                    kick.name = "KickPlayer_" + targetId;
+                    kick.interactable = !_lobby.Busy;
+                    if (p.isBot)
+                        UiKit.Place((RectTransform)kick.transform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-8, -3), new Vector2(54, 19));
+                    else
+                        UiKit.Place((RectTransform)kick.transform, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-8, 0), new Vector2(54, 28));
+                    _lobbyKickButtons[targetId] = kick;
                 }
             }
             if (configurable) BuildLobbySettings(root, s);
@@ -370,11 +395,6 @@ namespace BlackWhale.UI.View
             panel.offsetMin = new Vector2(8, -382); panel.offsetMax = new Vector2(-20, -48);
             var title = UiKit.Label(panel, "게임 설정" + (_c.IsHost ? " · 방장" : " · 방장이 변경할 수 있습니다"), 15, Palette.Text, TextAnchor.UpperLeft, FontStyle.Bold);
             UiKit.Stretch(title.rectTransform, 0, 0, 0, 308);
-            if (state.stockSystem) {
-                var rules = UiKit.Label(panel, "4개 기업 · 1인당 투자말 3개\n\n정보 카드 공유 120초\n비공개 투자 선택 10초 → 5일 공개 2초\n6개 구간 / 30일을 6라운드 진행\n\nFOOD·AUTO 구간 카드 자동 배정\nAI·BIO는 투자말에 반응\n증강은 현재 비활성화", 14, Palette.SubText, TextAnchor.UpperLeft);
-                UiKit.Stretch(rules.rectTransform, 0, 34, 0, 0);
-                return;
-            }
             LobbyNumber(panel, "EarlyTurnCoins", "1~5턴 지급 코인 (0~999)", _lobbySettingsDraft.earlyTurnCoins, 30, editable, v => _lobbySettingsDraft.earlyTurnCoins = v);
             LobbyNumber(panel, "LateTurnCoins", "6턴 이후 지급 코인 (0~999)", _lobbySettingsDraft.lateTurnCoins, 68, editable, v => _lobbySettingsDraft.lateTurnCoins = v);
             LobbyNumber(panel, "PublicRevealDays", "기업마다 랜덤 공개 일수 (0~25)", _lobbySettingsDraft.publicRevealDays, 106, editable, v => _lobbySettingsDraft.publicRevealDays = v);
@@ -408,7 +428,9 @@ namespace BlackWhale.UI.View
         private void BuildEnded()
         {
             string reason = _c.Store.EndReason;
-            string text = "<b>게임이 종료되었습니다.</b>\n\n" + (string.IsNullOrEmpty(reason) ? "" : ErrorMessages.ToKorean(reason));
+            string text = reason == ErrorCodes.Kicked
+                ? "<b>방에서 강퇴되었습니다.</b>\n\n" + ErrorMessages.ToKorean(reason)
+                : "<b>게임이 종료되었습니다.</b>\n\n" + (string.IsNullOrEmpty(reason) ? "" : ErrorMessages.ToKorean(reason));
             if (_c.Store.Scoreboard != null) text += "\n\n왼쪽 순위 칸에 마우스를 올려 결과를 확인할 수 있습니다.";
             Message(_body, text);
         }
@@ -457,9 +479,9 @@ namespace BlackWhale.UI.View
             var ids = UiRules.CompanyIds;
             for (int i = 0; i < ids.Length; i++)
             {
-                int col = i % 2, row = i / 2;
+                int col = i % 3, row = i / 3;
                 var cell = UiKit.Rect(grid, "Pick_" + ids[i]);
-                UiKit.Anchor(cell, col / 2f, row == 0 ? 0.5f : 0f, (col + 1) / 2f, row == 0 ? 1f : 0.5f, 6, 6);
+                UiKit.Anchor(cell, col / 3f, row == 0 ? 0.5f : 0f, (col + 1) / 3f, row == 0 ? 1f : 0.5f, 6, 6);
                 BuildCompanyPickCard(cell, ids[i], myTurn);
             }
 
@@ -856,7 +878,7 @@ namespace BlackWhale.UI.View
             if (_orderMessage != null && !string.IsNullOrEmpty(result.Message))
             {
                 _orderMessage.text = result.Message;
-                _orderMessage.color = Palette.Up;
+                _orderMessage.color = Palette.Bad;
             }
             // 거절 이유를 그래프 바로 아래에도 보여 준다(클릭이 무시된 것처럼 보이지 않게)
             if (!string.IsNullOrEmpty(result.Message) && _chartTips.TryGetValue(companyId, out var tip) && tip != null)
@@ -940,7 +962,7 @@ namespace BlackWhale.UI.View
             _orderMessage.text = empty ? "예약 구간과 비중은 마감 때 자동 적용됩니다. 구간이 없는 기업만 0→5일로 투자합니다."
                 : error.Length > 0 ? ErrorMessages.ToKorean(error)
                 : "예약·비중은 마감 때 자동 적용됩니다. 지금 확정하면 편집이 잠깁니다.";
-            _orderMessage.color = error.Length > 0 && !empty ? Palette.Up : Palette.SubText;
+            _orderMessage.color = error.Length > 0 && !empty ? Palette.Bad : Palette.SubText;
             UiKit.SetButton(_submitButton, pending ? "확정 중…" : "주문 확정", can,
                 can ? Palette.Accent : Palette.Disabled, can ? Color.white : Palette.DisabledText);
 
@@ -961,7 +983,7 @@ namespace BlackWhale.UI.View
             int holding = iv.exitDay - iv.entryDay;
             bool ok = holding >= UiRules.MinHoldingDays && holding <= UiRules.MaxHoldingDays;
             hold.text = "보유 " + holding + "일";
-            hold.color = ok ? Palette.SubText : Palette.Up;
+            hold.color = ok ? Palette.SubText : Palette.Bad;
         }
 
         private string MouseOrderRangeError(string company)
@@ -997,7 +1019,6 @@ namespace BlackWhale.UI.View
         {
             if (chart == null || _draft == null) return;
             var company = _c.Store.View?.companies?.FirstOrDefault(c => c.companyId == companyId);
-            chart.SetCompany(companyId);
             chart.SetData(DailyBarModel.Build(company));
             chart.SetTradeIntervals(_draft.IntervalsOf(companyId));
             if (_c.Store.Public?.windowInformation == true) { UpdateMouseOrderRange(companyId); return; }
@@ -1055,10 +1076,13 @@ namespace BlackWhale.UI.View
                 string color = ColorUtility.ToHtmlStringRGB(Palette.ForBps(r.turnReturnBps));
                 sb.Append(me ? "<b>" : "")
                   .Append(r.rank).Append("등        ")
-                  .Append(r.playerId).Append(me ? " (나)" : "      ").Append("        ")
+                  .Append(LiveScreenModels.Name(_c.Store.Public, r.playerId)).Append(me ? " (나)" : "      ").Append("        ")
                   .Append(DisplayFormat.Money(r.totalAssets)).Append("        ")
                   .Append("<color=#").Append(color).Append(">").Append(DisplayFormat.Percent(r.turnReturnBps)).Append("</color>        ")
                   .Append(DisplayFormat.SignedMoney(r.cumulativeProfit))
+                  // [실험] 교환 턴: 조종한 계좌의 손익과 받은 견제 보너스
+                  .Append(string.IsNullOrEmpty(r.swapAccountId) ? "" : "   <size=13>" + (r.swapBonus > 0 ? "<color=#FF6B6B>견제왕 +" + DisplayFormat.Money(r.swapBonus) + "</color> " : "")
+                      + "<color=#B39C74>(" + r.swapAccountId + " 계좌 " + DisplayFormat.Percent(r.swapAccountReturnBps) + ")</color></size>")
                   .Append(me ? "</b>" : "").Append('\n');
             }
             sb.Append("\n").Append(OrderLines());
@@ -1075,9 +1099,7 @@ namespace BlackWhale.UI.View
 
     public static class PhaseNames
     {
-        public static string ForState(PublicState state) => state?.stockSystem == true && state.phase == Protocol.Investment
-            ? (state.stockSegmentIndex + 1) + "/6구간 · " + (state.stockSegmentRevealing ? "시장 공개" : "투자 선택")
-            : state?.stockSystem == true && state.phase == Protocol.Info ? "정보 공유" : Korean(state?.phase);
+        public static string ForState(PublicState state) => state?.stockSystem == true && state.phase == Protocol.Selection ? "주식 경쟁" : Korean(state?.phase);
         public static string Korean(string phase)
         {
             switch (phase)
@@ -1087,6 +1109,8 @@ namespace BlackWhale.UI.View
                 case "AUCTION": return "입찰";
                 case Protocol.AbilitySelection: return "능력 선택";
                 case StockRules.AugmentPhase: return "증강 선택";
+                case DrawRules.Phase: return "그래프 그리기";
+                case DrawRules.VotePhase: return "그림 투표";
                 case Protocol.Info: return "정보 탐색";
                 case Protocol.Selection: return "기업 선택";
                 case Protocol.Investment: return "투자 결정";

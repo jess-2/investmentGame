@@ -13,7 +13,7 @@ namespace BlackWhale.Shared
         public const string CompanyNotSelected = "COMPANY_NOT_SELECTED", MissingInterval = "MISSING_INTERVAL";
         public const string RequestIdConflict = "REQUEST_ID_CONFLICT", RateLimited = "RATE_LIMITED";
         public const string InvalidRequest = "INVALID_REQUEST", NotConnected = "NOT_CONNECTED", InvalidConnection = "INVALID_CONNECTION";
-        public const string RoomFull = "ROOM_FULL", RoomEnded = "ROOM_ENDED", GameStarted = "GAME_STARTED";
+        public const string RoomFull = "ROOM_FULL", RoomEnded = "ROOM_ENDED", GameStarted = "GAME_STARTED", Kicked = "KICKED";
         public const string InvalidName = "INVALID_NAME", InvalidReconnectToken = "INVALID_RECONNECT_TOKEN";
         public const string HostOnly = "HOST_ONLY", NotAllReady = "NOT_ALL_READY", DeadlineExceeded = "DEADLINE_EXCEEDED";
         public const string OrderLocked = "ORDER_LOCKED";

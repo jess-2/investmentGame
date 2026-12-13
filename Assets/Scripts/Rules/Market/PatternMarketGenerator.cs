@@ -15,6 +15,7 @@ namespace BlackWhale.Rules
         public StockPatternOutcome Outcome;
         public int[] DailyChangesBps;
         public HiddenPatternKind Hidden;
+        public int HiddenStartDay = 26, HiddenEndDay = 30;
         public int HiddenEventStartDay, HiddenEventDays;
         public int[] VertexDays = new int[0], FlagPlateauDays = new int[0], FlagSurgeDays = new int[0];
         public bool BoxConverging, BoxReversed;

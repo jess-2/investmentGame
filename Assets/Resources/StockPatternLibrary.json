@@ -1,130 +1,233 @@
-﻿{
-    "registeredVersion":  2,
-    "patterns":  [
-                     {
-                         "id":  "builtin-rectangle",
-                         "name":  "박스권",
-                         "companyId":  "AI",
-                         "enabled":  true,
-                         "isBasePattern":  true,
-                         "baseShape":  3,
-                         "useCustomProbability":  false,
-                         "probabilityPercent":  0.0,
-                         "amplitudeBps":  1000,
-                         "startDay":  0,
-                         "vertices":  [
-                                          -0.06857142597436905,
-                                          0.7047619223594666,
-                                          -0.5333333611488342,
-                                          0.6095238327980042,
-                                          -0.523809552192688,
-                                          0.6571428775787354,
-                                          -0.3142857253551483,
-                                          0.7047619223594666,
-                                          -0.4095238149166107,
-                                          0.6190476417541504
-                                      ],
-                         "segmentDays":  [
-                                             2,
-                                             2,
-                                             2,
-                                             2,
-                                             3,
-                                             1,
-                                             2,
-                                             3,
-                                             3
-                                         ]
-                     },
-                     {
-                         "id":  "builtin-m",
-                         "name":  "M",
-                         "companyId":  "AI",
-                         "enabled":  true,
-                         "isBasePattern":  true,
-                         "baseShape":  1,
-                         "useCustomProbability":  false,
-                         "probabilityPercent":  0.0,
-                         "amplitudeBps":  1000,
-                         "startDay":  0,
-                         "vertices":  [
-                                          0.0,
-                                          1.0,
-                                          0.25,
-                                          1.0,
-                                          -0.4,
-                                          -0.85
-                                      ],
-                         "segmentDays":  [
-                                             4,
-                                             4,
-                                             4,
-                                             4,
-                                             4
-                                         ]
-                     },
-                     {
-                         "id":  "builtin-w",
-                         "name":  "W",
-                         "companyId":  "AI",
-                         "enabled":  true,
-                         "isBasePattern":  true,
-                         "baseShape":  2,
-                         "useCustomProbability":  false,
-                         "probabilityPercent":  0.0,
-                         "amplitudeBps":  1000,
-                         "startDay":  0,
-                         "vertices":  [
-                                          0.0,
-                                          -1.0,
-                                          -0.25,
-                                          -1.0,
-                                          0.4,
-                                          0.85
-                                      ],
-                         "segmentDays":  [
-                                             4,
-                                             4,
-                                             4,
-                                             4,
-                                             4
-                                         ]
-                     },
-                     {
-                         "id":  "builtin-flag",
-                         "name":  "FLAG",
-                         "companyId":  "AI",
-                         "enabled":  true,
-                         "isBasePattern":  true,
-                         "baseShape":  4,
-                         "useCustomProbability":  false,
-                         "probabilityPercent":  0.0,
-                         "amplitudeBps":  1000,
-                         "startDay":  0,
-                         "vertices":  [
-                                          0.0,
-                                          1.0,
-                                          0.7,
-                                          0.8,
-                                          0.55,
-                                          1.6
-                                      ],
-                         "segmentDays":  [
-                                             4,
-                                             4,
-                                             4,
-                                             4,
-                                             4
-                                         ]
-                     }
-                 ],
-    "volatility":  {
-                       "foodBps":  500,
-                       "autoBps":  700,
-                       "aiBps":  1500,
-                       "bioBps":  2000
-                   },
-    "baseSettings":  {
-                         "surgeMultiplier":  3.0
-                     }
+{
+    "registeredVersion": 3,
+    "patterns": [
+        {
+            "id": "builtin-rectangle",
+            "name": "박스권",
+            "companyId": "AI",
+            "enabled": true,
+            "isBasePattern": true,
+            "baseShape": 3,
+            "useCustomProbability": false,
+            "probabilityPercent": 0.0,
+            "useRiskyProbability": false,
+            "riskyProbabilityPercent": 0.0,
+            "useStableProbability": true,
+            "stableProbabilityPercent": 30.0,
+            "amplitudeBps": 1000,
+            "startDay": 0,
+            "vertices": [
+                -0.06857142597436905,
+                0.7047619223594666,
+                -0.5333333611488342,
+                0.6095238327980042,
+                -0.523809552192688,
+                0.6571428775787354,
+                -0.3142857253551483,
+                0.7047619223594666,
+                -0.4095238149166107,
+                0.6190476417541504
+            ],
+            "segmentDays": [
+                2,
+                2,
+                2,
+                2,
+                3,
+                1,
+                2,
+                3,
+                3
+            ]
+        },
+        {
+            "id": "builtin-m",
+            "name": "M",
+            "companyId": "AI",
+            "enabled": true,
+            "isBasePattern": true,
+            "baseShape": 1,
+            "useCustomProbability": false,
+            "probabilityPercent": 0.0,
+            "useRiskyProbability": false,
+            "riskyProbabilityPercent": 0.0,
+            "useStableProbability": true,
+            "stableProbabilityPercent": 10.0,
+            "amplitudeBps": 1000,
+            "startDay": 0,
+            "vertices": [
+                0.0,
+                1.0,
+                0.25,
+                1.0,
+                -0.4,
+                -0.85
+            ],
+            "segmentDays": [
+                4,
+                4,
+                4,
+                4,
+                4
+            ]
+        },
+        {
+            "id": "builtin-w",
+            "name": "W",
+            "companyId": "AI",
+            "enabled": true,
+            "isBasePattern": true,
+            "baseShape": 2,
+            "useCustomProbability": false,
+            "probabilityPercent": 0.0,
+            "useRiskyProbability": false,
+            "riskyProbabilityPercent": 0.0,
+            "useStableProbability": true,
+            "stableProbabilityPercent": 40.0,
+            "amplitudeBps": 1000,
+            "startDay": 0,
+            "vertices": [
+                0.0,
+                -1.0,
+                -0.25,
+                -1.0,
+                0.4,
+                0.85
+            ],
+            "segmentDays": [
+                4,
+                4,
+                4,
+                4,
+                4
+            ]
+        },
+        {
+            "id": "builtin-flag",
+            "name": "FLAG",
+            "companyId": "AI",
+            "enabled": true,
+            "isBasePattern": true,
+            "baseShape": 4,
+            "useCustomProbability": false,
+            "probabilityPercent": 0.0,
+            "useRiskyProbability": false,
+            "riskyProbabilityPercent": 0.0,
+            "useStableProbability": true,
+            "stableProbabilityPercent": 20.0,
+            "amplitudeBps": 1000,
+            "startDay": 0,
+            "vertices": [
+                0.0,
+                1.0,
+                0.7,
+                0.8,
+                0.55,
+                1.6
+            ],
+            "segmentDays": [
+                4,
+                4,
+                4,
+                4,
+                4
+            ]
+        }
+    ],
+    "volatility": {
+        "bankBps": 500,
+        "foodBps": 1000,
+        "autoBps": 1000,
+        "aiBps": 2000,
+        "bioBps": 2000,
+        "spaceBps": 2500
+    },
+    "baseSettings": {
+        "rulesVersion": 3,
+        "surgeMultiplier": 3.0,
+        "quietMultiplier": 0.1,
+        "stableHiddenMultiplier": 1.5,
+        "volatileHiddenMultiplier": 2.0,
+        "baseStartMinDay": 0,
+        "baseStartMaxDay": 5,
+        "baseDurationMin": 10,
+        "baseDurationMax": 25,
+        "mwMinSegmentDays": 2,
+        "mwMaxSegmentDays": 8,
+        "rectMinVertices": 6,
+        "rectMaxVertices": 10,
+        "rectMinSegmentDays": 1,
+        "rectMinReversalDays": 1,
+        "rectMaxReversalDays": 2,
+        "flagMinCount": 1,
+        "flagMaxCount": 3,
+        "flagMinPlateauDays": 4,
+        "flagMaxPlateauDays": 8,
+        "flagMinSurgeDays": 1,
+        "flagMaxSurgeDays": 2,
+        "hiddenStartDay": 26,
+        "hiddenLength": 5,
+        "hiddenPreludeDays": 4,
+        "lightningMinDays": 1,
+        "lightningMaxDays": 1,
+        "crashMinDays": 2,
+        "crashMaxDays": 3,
+        "stableSplitMinDays": 1,
+        "stableSplitMaxDays": 4,
+        "bankUptrendPercent": 60.0,
+        "bankTurnMinDay": 8,
+        "bankTurnMaxDay": 20,
+        "bankFlatWaveMinBps": 20,
+        "bankFlatWaveMaxBps": 50,
+        "bankTrendMinTotalBps": 800,
+        "bankTrendMaxTotalBps": 1400,
+        "stableRectUpPercent": 50.0,
+        "stableRectFlatPercent": 30.0,
+        "stableRectUpReversalPercent": 15.0,
+        "stableRectDownReversalPercent": 30.0,
+        "stableFlagUpStartPercent": 65.0,
+        "stableDownUpEarlySplitPercent": 65.0,
+        "hiddenProbabilities": [
+            {
+                "companyId": "FOOD",
+                "upDown": 30.0,
+                "downUp": 70.0,
+                "decline": 60.0,
+                "lightning": 10.0,
+                "crash": 30.0
+            },
+            {
+                "companyId": "AUTO",
+                "upDown": 30.0,
+                "downUp": 70.0,
+                "decline": 60.0,
+                "lightning": 10.0,
+                "crash": 30.0
+            },
+            {
+                "companyId": "AI",
+                "upDown": 30.0,
+                "downUp": 70.0,
+                "decline": 30.0,
+                "lightning": 40.0,
+                "crash": 30.0
+            },
+            {
+                "companyId": "BIO",
+                "upDown": 30.0,
+                "downUp": 70.0,
+                "decline": 30.0,
+                "lightning": 40.0,
+                "crash": 30.0
+            },
+            {
+                "companyId": "SPACE",
+                "upDown": 30.0,
+                "downUp": 70.0,
+                "decline": 30.0,
+                "lightning": 40.0,
+                "crash": 30.0
+            }
+        ]
+    }
 }

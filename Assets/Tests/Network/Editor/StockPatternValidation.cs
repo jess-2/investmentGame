@@ -145,9 +145,18 @@ namespace BlackWhale.Tests
                         var sample = PatternMarketGenerator.Inspect(seed, 1, company, kind, library: library);
                         var values = sample.DailyChangesBps;
                         int limit = library.volatility.DailyLimitBps(company), quiet = limit / 10;
-                        Check(sample.StartDay >= 0 && sample.StartDay <= 5 && sample.EndDay - sample.StartDay >= 10 && sample.EndDay <= 25, "base has independent ten-day minimum and bounded random timing");
                         Check(values.Length == 31 && values[0] == 0, "baseline and thirty closes");
                         Check(values.SequenceEqual(PatternMarketGenerator.Inspect(seed, 1, company, kind, library: library).DailyChangesBps), "procedural preview replays seed");
+                        if (company == "BANK")
+                        {
+                            Check(sample.Hidden == HiddenPatternKind.None && sample.StartDay >= 8 && sample.StartDay <= 20 && sample.EndDay == 30, "BANK uses flat-then-trend two-pattern model");
+                            Check(Enumerable.Range(1, sample.StartDay).All(d => Math.Abs(values[d] - values[d - 1]) <= 50), "BANK flat section stays within wave bounds");
+                            int bankTrend = Math.Abs(values[30] - values[sample.StartDay]);
+                            Check(bankTrend >= 800 && bankTrend <= 1400, "BANK trend cumulative move stays in bounded range");
+                            Check(Enumerable.Range(1, 30).All(d => Math.Abs(values[d] - values[d - 1]) <= limit), "BANK stays within daily limit");
+                            continue;
+                        }
+                        Check(sample.StartDay >= 0 && sample.StartDay <= 5 && sample.EndDay - sample.StartDay >= 10 && sample.EndDay <= 25, "base has independent ten-day minimum and bounded random timing");
                         timings.Add(sample.StartDay + ":" + sample.EndDay);
                         if (sample.Hidden == HiddenPatternKind.Lightning || sample.Hidden == HiddenPatternKind.Crash)
                         {
@@ -344,7 +353,8 @@ namespace BlackWhale.Tests
             Check(library.Probabilities("AI").SequenceEqual(new double[] { 12, 12, 12, 12, 40, 12 }), "automatic candidates share the unassigned remainder");
             second.useCustomProbability = true; second.probabilityPercent = 30;
             Check(library.Probabilities("AI").SequenceEqual(new double[] { 7.5, 7.5, 7.5, 7.5, 40, 30 }), "multiple explicit custom percentages are summed");
-            Check(library.Probabilities("BANK").All(p => p == 25), "probabilities are scoped per company");
+            Check(library.Probabilities("FOOD").SequenceEqual(new double[] { 30, 15, 35, 20 }), "stable group uses configured default probabilities (Rectangle 30, M 15, W 35, FLAG 20)");
+            Check(library.Probabilities("AUTO").SequenceEqual(new double[] { 30, 15, 35, 20 }), "AUTO shares stable group default probabilities");
             second.probabilityPercent = 70;
             bool invalid = false;
             try { library.Copy(); } catch (ArgumentException) { invalid = true; }
@@ -362,19 +372,25 @@ namespace BlackWhale.Tests
             Check(frozen.ForTurn(2).companies[0].dailyChangesBps.Take(expected.Length).SequenceEqual(expected), "room freezes its probabilities");
             Check(library.Probabilities("AI").SequenceEqual(new double[] { 25, 25, 25, 25, 0 }), "zero percent leaves only the defaults");
             library = StockPatternLibrary.CreateDefault();
-            foreach (string company in InvestmentRules.CompanyIds)
+            foreach (string company in new[] { "AI", "BIO", "SPACE" })
             {
                 int[] counts = new int[4];
                 for (int seed = 0; seed < 20000; seed++) counts[library.PickPatternIndex(seed, 1, company)]++;
-                Check(counts.All(count => count > 4500 && count < 5500), "default draw is uniform for " + company);
+                Check(counts.All(count => count > 4500 && count < 5500), "default draw is uniform for risky " + company);
+            }
+            foreach (string company in new[] { "FOOD", "AUTO" })
+            {
+                int[] counts = new int[4];
+                for (int seed = 0; seed < 20000; seed++) counts[library.PickPatternIndex(seed, 1, company)]++;
+                Check(counts[2] > counts[0] && counts[0] > counts[3] && counts[3] > counts[1], "stable draw follows W > Rectangle > FLAG > M for " + company);
             }
             var extraBase = CustomStockPattern.Preset("AI", 0); extraBase.isBasePattern = true;
-            // Base candidates always share the remainder, even if older data contains an override.
-            extraBase.useCustomProbability = true; extraBase.probabilityPercent = 95;
             var user = CustomStockPattern.Preset("AI", 1); user.useCustomProbability = true; user.probabilityPercent = 40;
             library.patterns.Add(extraBase); library.patterns.Add(user);
             Check(library.BasePatternCount("AI") == 5, "added base patterns increase N");
-            Check(library.Probabilities("AI").SequenceEqual(new double[] { 12, 12, 12, 12, 12, 40 }), "each base receives (100 minus user sum) divided by N");
+            Check(library.Probabilities("AI").SequenceEqual(new double[] { 12, 12, 12, 12, 12, 40 }), "automatic bases share (100 minus explicit sum) equally");
+            extraBase.useCustomProbability = true; extraBase.probabilityPercent = 20;
+            Check(library.Probabilities("AI").SequenceEqual(new double[] { 10, 10, 10, 10, 20, 40 }), "explicit base pattern probability reserves its share independently");
             Check(library.Copy().patterns[0].isBasePattern, "base/user classification survives a room snapshot");
             extraBase.enabled = false;
             Check(library.BasePatternCount("AI") == 4, "excluded base patterns do not affect N");
@@ -384,7 +400,7 @@ namespace BlackWhale.Tests
         {
             var defaults = new StockVolatilitySettings();
             string[] companies = { "BANK", "FOOD", "AUTO", "AI", "BIO", "SPACE" };
-            int[] expected = { 200, 500, 700, 1500, 2000, 2500 };
+            int[] expected = { 200, 1000, 1000, 1500, 2000, 2500 };
             for (int i = 0; i < companies.Length; i++) Check(defaults.DailyLimitBps(companies[i]) == expected[i], "requested daily limit " + companies[i]);
             var library = StockPatternLibrary.CreateDefault();
             foreach (string company in companies) library.volatility.SetDailyLimitBps(company, 25);

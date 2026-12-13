@@ -24,8 +24,8 @@ namespace BlackWhale.UI.View
         public static readonly Color AccentSoft = new Color32(0x33, 0x24, 0x16, 0xFF);
         public static readonly Color Disabled = new Color32(0x24, 0x19, 0x10, 0xFF);
         public static readonly Color DisabledText = new Color32(0x7A, 0x67, 0x48, 0xFF);
-        public static readonly Color Up = new Color32(0xFF, 0x4D, 0x4F, 0xFF);    // 상승: 빨강(한국식)
-        public static readonly Color Down = new Color32(0x3D, 0x8B, 0xFF, 0xFF);  // 하락: 파랑
+        public static readonly Color Up = new Color32(0x22, 0xC5, 0x5E, 0xFF);    // 상승·양봉: 초록(해외주식·코인식)
+        public static readonly Color Down = new Color32(0xEF, 0x44, 0x44, 0xFF);  // 하락·음봉: 빨강
         public static readonly Color Locked = new Color32(0xB3, 0x9C, 0x74, 0x30);
         public static readonly Color Grid = new Color32(0x3A, 0x2A, 0x1A, 0xFF);
         public static readonly Color Edge = new Color32(0xF2, 0xE6, 0xCC, 0x20);
@@ -150,11 +150,52 @@ namespace BlackWhale.UI.View
             return sp;
         }
 
-        private static Sprite _frame, _bevel;
+        private static Sprite _frame, _bevel, _tradeBevel, _tradeBevelPressed;
         /// <summary>속이 빈 도트 테두리(버튼 외곽선용).</summary>
         public static Sprite PixelFrame => _frame != null ? _frame : (_frame = PixelSprite(16, 2, 2, 1f, 0, 1f, true));
         /// <summary>아래쪽이 살짝 어두운 도트 버튼 바탕(입체감).</summary>
         public static Sprite PixelBevel => _bevel != null ? _bevel : (_bevel = PixelSprite(16, 2, 0, 1f, 3, 0.72f, false));
+        /// <summary>코인 거래소 스타일 3D 입체 버튼 바탕(상단 하이라이트 + 하단 두꺼운 입체 베벨).</summary>
+        public static Sprite TradeBevel => _tradeBevel != null ? _tradeBevel : (_tradeBevel = BuildTradeBevel(false));
+        /// <summary>코인 거래소 스타일 3D 입체 버튼 눌림 상태(하단 베벨이 줄어들며 쑥 들어간 느낌).</summary>
+        public static Sprite TradeBevelPressed => _tradeBevelPressed != null ? _tradeBevelPressed : (_tradeBevelPressed = BuildTradeBevel(true));
+
+        private static Sprite BuildTradeBevel(bool pressed)
+        {
+            const int size = 24, notch = 2;
+            int bottomLedge = pressed ? 1 : 3;
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Point,
+                hideFlags = HideFlags.DontSave
+            };
+            var px = new Color32[size * size];
+            for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                int dx = Mathf.Min(x, size - 1 - x), dy = Mathf.Min(y, size - 1 - y);
+                if (dx + dy < notch) { px[y * size + x] = new Color32(0, 0, 0, 0); continue; }
+                bool outerRim = dx == 0 || dy == 0 || dx + dy == notch;
+                float v;
+                if (outerRim) v = 0.42f; // 얇고 선명한 1px 외곽선
+                else if (y <= bottomLedge) v = y < bottomLedge ? 0.56f : 0.66f; // 아래쪽 3D 받침면
+                else if (pressed && y == size - 2) v = 0.78f; // 눌렸을 때 상단 안쪽 음영
+                else
+                {
+                    float t = (float)(y - bottomLedge - 1) / Mathf.Max(1, size - bottomLedge - 3);
+                    v = pressed ? Mathf.Lerp(0.82f, 0.90f, t) : Mathf.Lerp(0.91f, 1.00f, t); // 맑고 선명한 앞면 그라데이션
+                }
+                byte c = (byte)Mathf.Clamp(Mathf.RoundToInt(v * 255f), 0, 255);
+                px[y * size + x] = new Color32(c, c, c, 255);
+            }
+            tex.SetPixels32(px);
+            tex.Apply();
+            var sp = Sprite.Create(tex, new UnityEngine.Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f, 0,
+                SpriteMeshType.FullRect, new Vector4(4, 6, 4, 4));
+            sp.hideFlags = HideFlags.DontSave;
+            return sp;
+        }
 
         private static Sprite _face;
         /// <summary>
@@ -202,6 +243,48 @@ namespace BlackWhale.UI.View
                 _face = Sprite.Create(tex, new UnityEngine.Rect(0, 0, size, size), new Vector2(.5f, .5f), 100f);
                 _face.hideFlags = HideFlags.DontSave;
                 return _face;
+            }
+        }
+
+        private static Sprite _crown;
+        /// <summary>1등 플레이어 머리 위에 띄우는 도트 황금 왕관 아이콘(14x10).</summary>
+        public static Sprite PixelCrown
+        {
+            get
+            {
+                if (_crown != null) return _crown;
+                string[] art =
+                {
+                    ".....####.....",
+                    ".###.#hg#.###.",
+                    ".#g#.#gr#.#g#.",
+                    ".#g###gg###g#.",
+                    ".#gggggggggg#.",
+                    ".#grgggrgggr#.",
+                    ".#gssssssssg#.",
+                    ".#gggggggggg#.",
+                    "..##########..",
+                    "..............",
+                };
+                const int w = 14, h = 10;
+                var tex = new Texture2D(w, h, TextureFormat.RGBA32, false)
+                { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Point, hideFlags = HideFlags.DontSave };
+                var px = new Color32[w * h];
+                for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    char ch = art[h - 1 - y][x];
+                    px[y * w + x] = ch == '#' ? new Color32(0x1E, 0x12, 0x06, 255)   // 진한 갈색 외곽선
+                        : ch == 'h' ? new Color32(0xFF, 0xF7, 0xB8, 255)            // 밝은 금빛 하이라이트
+                        : ch == 'g' ? new Color32(0xF5, 0xC5, 0x38, 255)            // 황금 본체
+                        : ch == 's' ? new Color32(0xB8, 0x7A, 0x14, 255)            // 아래 금빛 음영
+                        : ch == 'r' ? new Color32(0xEF, 0x44, 0x44, 255)            // 루비 보석
+                        : new Color32(0, 0, 0, 0);
+                }
+                tex.SetPixels32(px); tex.Apply();
+                _crown = Sprite.Create(tex, new UnityEngine.Rect(0, 0, w, h), new Vector2(.5f, .5f), 100f);
+                _crown.hideFlags = HideFlags.DontSave;
+                return _crown;
             }
         }
 
@@ -425,13 +508,19 @@ namespace BlackWhale.UI.View
             var button = img.gameObject.AddComponent<Button>();
             button.targetGraphic = img;
             button.transition = Selectable.Transition.None; // 색 변화는 HoverUnderline이 직접 처리(회색 둥근 네모)
+            button.navigation = new Navigation { mode = Navigation.Mode.None }; // 마우스 전용: 버튼 클릭 후 Enter(채팅 열기)로 재실행 방지
             var text = Label(img.transform, label, fontSize, textColor);
             Stretch(text.rectTransform, 4, 2, 4, 2);
             var look = img.gameObject.AddComponent<HoverUnderline>();
             look.Init(button, text);
             img.gameObject.AddComponent<PressFeedback>(); // 누르는 동안 쑥 들어가는 눌림 효과
             look.Apply(background, textColor);
-            button.onClick.AddListener(() => UiSound.Play(UiSound.Kind.Click)); // 버튼 효과음(플레이 중에만)
+            button.onClick.AddListener(() =>
+            {
+                if (EventSystem.current != null && EventSystem.current.currentSelectedGameObject == button.gameObject)
+                    EventSystem.current.SetSelectedGameObject(null);
+                UiSound.Play(UiSound.Kind.Click); // 버튼 효과음(플레이 중에만)
+            });
             if (onClick != null) button.onClick.AddListener(() => onClick());
             return button;
         }
@@ -473,6 +562,16 @@ namespace BlackWhale.UI.View
             var look = button.GetComponent<HoverUnderline>();
             if (look != null) look.Apply(background, textColor);
             else { ((Image)button.targetGraphic).color = background; t.color = Readable(background, textColor); }
+        }
+
+        /// <summary>코인 거래소 스타일 3D 입체 버튼 색상 적용(초록 · 빨강).</summary>
+        public static void SetTradeButton(Button button, string label, bool interactable, Color face, Color hover, Color disabledFace, Color disabledText)
+        {
+            button.interactable = interactable;
+            var t = LabelOf(button);
+            if (t != null) t.text = label;
+            var look = button.GetComponent<HoverUnderline>();
+            if (look != null) look.SetExchangeTone(face, hover, disabledFace, Color.white, disabledText);
         }
 
         /// <summary>밝은 바탕에 밝은 글자(예: 흰 강조 버튼 + 흰 글자)면 글자를 검정으로 바꿔 읽히게 한다.</summary>
@@ -661,17 +760,71 @@ namespace BlackWhale.UI.View
                 for (int i = 0; i < transform.childCount; i++)
                 {
                     var c = transform.GetChild(i);
-                    if (c != _label.transform && c != _line.transform && (_frame == null || c != _frame.transform)) return true;
+                    if (c != _label.transform && c != _line.transform
+                        && (_frame == null || c != _frame.transform)
+                        && (_gloss == null || c != _gloss.transform)) return true;
                 }
                 return false;
             }
         }
 
-        private enum Kind { Primary, Secondary, Selected }
+        private enum Kind { Primary, Secondary, Selected, Exchange }
         private Kind _kind;
+        private Color _exFace, _exHover, _exDisabled, _exText, _exDisabledText;
+        private Shadow _labelShadow;
+        private Image _gloss;
+
+        /// <summary>코인 거래소 스타일 3D 입체 버튼 팔레트를 적용한다.</summary>
+        public void SetExchangeTone(Color face, Color hover, Color disabledFace, Color text, Color disabledText)
+        {
+            _kind = Kind.Exchange;
+            _exFace = face; _exHover = hover;
+            _exDisabled = disabledFace; _exText = text; _exDisabledText = disabledText;
+            _background = face; _text = text;
+            _hitArea = false;
+            if (_image == null || _label == null) return;
+            _image.type = Image.Type.Sliced;
+            _image.pixelsPerUnitMultiplier = 1f; // 1:1 픽셀로 얇은 1px 외곽선 + 3px 입체 받침 유지
+            if (_frame != null) _frame.gameObject.SetActive(false); // 굵은 도트 프레임 숨김
+            if (_gloss == null)
+            {
+                _gloss = UiKit.Panel(transform, "TopGloss", new Color(1f, 1f, 1f, 0.28f));
+                var grt = _gloss.rectTransform;
+                grt.anchorMin = new Vector2(0f, 1f);
+                grt.anchorMax = new Vector2(1f, 1f);
+                grt.offsetMin = new Vector2(3f, -2f);
+                grt.offsetMax = new Vector2(-3f, -1f);
+                _gloss.transform.SetAsFirstSibling();
+            }
+            if (_labelShadow == null)
+            {
+                _labelShadow = _label.gameObject.GetComponent<Shadow>() ?? _label.gameObject.AddComponent<Shadow>();
+                _labelShadow.effectColor = new Color(0f, 0f, 0f, 0.45f);
+                _labelShadow.effectDistance = new Vector2(0f, -1f);
+                // 3D 하단 받침(3px)을 피해 윗면 정중앙에 글자 배치
+                var lrt = _label.rectTransform;
+                lrt.offsetMin = new Vector2(lrt.offsetMin.x, 4f);
+                lrt.offsetMax = new Vector2(lrt.offsetMax.x, -1f);
+            }
+            bool disabled = _button != null && !_button.interactable;
+            _label.color = disabled ? _exDisabledText : _exText;
+            UiKit.SetStyle(_label, FontStyle.Bold);
+            Refresh();
+        }
 
         public void Apply(Color background, Color text)
         {
+            if (_kind == Kind.Exchange)
+            {
+                if (_label != null)
+                {
+                    bool dis = _button != null && !_button.interactable;
+                    _label.color = dis ? _exDisabledText : _exText;
+                    UiKit.SetStyle(_label, FontStyle.Bold);
+                }
+                Refresh();
+                return;
+            }
             _background = background; _text = text;
             if (_image == null || _label == null) return;
             if (IsCard) { if (_frame != null) _frame.gameObject.SetActive(false); _image.color = background; _label.color = UiKit.Readable(background, text); return; }
@@ -721,6 +874,25 @@ namespace BlackWhale.UI.View
         {
             if (_image == null || _label == null || IsCard || _hitArea) return;
             bool disabled = _button != null && !_button.interactable;
+            if (_kind == Kind.Exchange)
+            {
+                _image.sprite = _pressed && !disabled ? UiKit.TradeBevelPressed : UiKit.TradeBevel;
+                if (_frame != null) _frame.gameObject.SetActive(false);
+                if (disabled)
+                {
+                    _image.color = _exDisabled;
+                    if (_gloss != null) { _gloss.gameObject.SetActive(true); _gloss.color = new Color(1f, 1f, 1f, 0.08f); }
+                    return;
+                }
+                _image.color = _hover ? _exHover : _exFace;
+                if (_pressed) _image.color = Color.Lerp(_image.color, Color.black, 0.12f);
+                if (_gloss != null)
+                {
+                    _gloss.gameObject.SetActive(!_pressed);
+                    _gloss.color = new Color(1f, 1f, 1f, _hover ? 0.40f : 0.28f);
+                }
+                return;
+            }
             if (disabled) { _image.color = FillDisabled; if (_frame != null) _frame.color = FrameDisabled; return; }
             switch (_kind)
             {

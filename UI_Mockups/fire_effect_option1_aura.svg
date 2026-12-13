@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="620" viewBox="0 0 900 620">
+  <defs>
+    <radialGradient id="bg"><stop stop-color="#253b68"/><stop offset=".55" stop-color="#10182b"/><stop offset="1" stop-color="#060912"/></radialGradient>
+    <radialGradient id="aura"><stop stop-color="#55eaff" stop-opacity=".9"/><stop offset=".42" stop-color="#1887ff" stop-opacity=".7"/><stop offset="1" stop-color="#164bff" stop-opacity="0"/></radialGradient>
+    <linearGradient id="fire" x2="0" y2="1"><stop stop-color="#bffcff"/><stop offset=".3" stop-color="#42c7ff"/><stop offset=".7" stop-color="#1672ff"/><stop offset="1" stop-color="#102dbe"/></linearGradient>
+    <linearGradient id="gold" x2="0" y2="1"><stop stop-color="#fff4a2"/><stop offset=".45" stop-color="#e5ad3e"/><stop offset="1" stop-color="#67401d"/></linearGradient>
+    <filter id="blur"><feGaussianBlur stdDeviation="18"/></filter>
+    <filter id="glow"><feGaussianBlur stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  </defs>
+  <rect width="900" height="620" rx="28" fill="url(#bg)"/>
+  <text x="450" y="54" fill="#edf4ff" font-family="Arial,sans-serif" font-size="24" text-anchor="middle" letter-spacing="3">PORTRAIT AURA — OPTION 1</text>
+  <text x="450" y="585" fill="#a9bbda" font-family="Arial,sans-serif" font-size="17" text-anchor="middle">Overwatch-style blue bonfire aura surrounding the portrait</text>
+
+  <!-- broad aura behind the whole portrait -->
+  <circle cx="450" cy="318" r="210" fill="url(#aura)" filter="url(#blur)"/>
+  <circle cx="450" cy="318" r="172" fill="none" stroke="#1685ff" stroke-width="23" opacity=".7" filter="url(#glow)"/>
+
+  <!-- blue fire licking around the full outer silhouette -->
+  <g fill="url(#fire)" stroke="#55dfff" stroke-width="2" filter="url(#glow)">
+    <path d="M314 401 C277 374 274 337 292 309 C269 288 278 250 310 237 C298 196 330 170 356 187 C355 145 392 116 418 154 C434 110 473 111 481 159 C503 121 541 139 535 181 C572 151 602 184 585 222 C629 211 646 255 614 281 C651 301 636 344 609 357 C633 397 596 434 560 415 C547 462 501 470 476 433 C451 472 409 459 401 426 C361 451 323 432 314 401 Z"/>
+    <path d="M353 198 C342 164 367 139 391 156 C391 120 423 99 441 141 C455 107 486 121 482 157 C511 132 536 154 523 189 C553 177 574 206 548 230 C510 213 393 214 353 198Z" opacity=".85"/>
+  </g>
+  <g fill="#8df1ff" opacity=".75">
+    <path d="M332 382 C309 350 321 323 346 307 C335 339 354 351 366 371Z"/>
+    <path d="M568 383 C597 350 585 324 562 302 C573 338 554 350 544 372Z"/>
+    <path d="M398 176 C395 147 416 130 431 159 C437 143 450 142 453 168Z"/>
+    <path d="M503 174 C513 145 536 151 533 181 C545 170 557 183 548 201Z"/>
+  </g>
+
+  <!-- portrait frame -->
+  <circle cx="450" cy="318" r="142" fill="#0c2934" stroke="url(#gold)" stroke-width="15"/>
+  <circle cx="450" cy="318" r="123" fill="#17424a" stroke="#fff0a0" stroke-width="3"/>
+  <!-- portrait -->
+  <path d="M374 399 C379 349 393 322 413 300 C401 280 406 245 426 228 C451 207 489 219 501 246 C508 264 504 284 494 299 C523 320 536 351 540 399Z" fill="#202a39" stroke="#cbd8df" stroke-width="4"/>
+  <path d="M416 292 C428 309 450 314 474 299 C485 291 491 279 495 267 C499 300 481 328 455 330 C431 328 414 312 416 292Z" fill="#70412e"/>
+  <path d="M424 248 C440 224 481 224 499 250 C486 243 473 244 458 253 C445 261 434 261 424 248Z" fill="#151b25"/>
+  <path d="M401 376 C428 352 482 352 508 376 L532 410 L370 410Z" fill="#2b77ad"/>
+  <circle cx="438" cy="272" r="4" fill="white"/><circle cx="478" cy="272" r="4" fill="white"/>
+  <path d="M438 296 Q453 305 469 296" fill="none" stroke="#f3b9a4" stroke-width="3"/>
+
+  <!-- floating embers / energy sparks -->
+  <g fill="#8cecff" filter="url(#glow)"><circle cx="290" cy="248" r="5"/><circle cx="610" cy="241" r="5"/><circle cx="315" cy="166" r="4"/><circle cx="586" cy="157" r="4"/><circle cx="365" cy="120" r="3"/><circle cx="538" cy="119" r="3"/></g>
+  <g stroke="#b9f8ff" stroke-width="3" stroke-linecap="round"><path d="M271 281l-8-20"/><path d="M628 279l9-20"/><path d="M331 132l-5-17"/><path d="M570 128l6-18"/></g>
+  <text x="450" y="507" fill="#ffffff" font-family="Arial,sans-serif" font-size="27" font-weight="bold" text-anchor="middle">RANK UP</text>
+</svg>
