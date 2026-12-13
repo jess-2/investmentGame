@@ -262,7 +262,7 @@ namespace BlackWhale.UI.State
             if (s == null) return CommandStatus.NoState;
             if (s.paused) return Block(ErrorCodes.GamePaused);
             if (!CanFinishPhase()) return Block(ErrorCodes.WrongPhase);
-            var requestId = Send(CommandTypes.CompletePhase, new CommandPayload());
+            var requestId = Send(CommandTypes.CompletePhase, new CommandPayload { phase = s.phase });
             Store.MarkPhaseCompleted(requestId, s.turn, s.phase);
             return CommandStatus.Sent;
         }

@@ -70,7 +70,10 @@ namespace BlackWhale.Tests
                 playerId = id, rank = i + 1, totalAssets = 400000000 - i * 100000000,
                 swapAccountId = SwapRules.AccountFor(Players, id), swapAccountReturnBps = new[] { -2000, -5000, 1000, -500 }[i] }).ToArray() };
             var model = BlackWhale.UI.Presentation.LiveScreenModels.Board(board, state, "P1");
-            Check(model.Ranked.Select(p => p.Id).SequenceEqual(new[] { "P2", "P1", "P4", "P3" }), "swap result display ranks the largest loss rate first");
+            Check(model.Ranked.Select(p => p.Id).SequenceEqual(Players), "swap result display keeps authoritative capital ranking");
+            Check(model.Players.Single(p => p.Id == "P1").SwapOperatorId == "P4" && model.Players.Single(p => p.Id == "P1").SwapOperatedReturnBps == -500, "P1 row shows P4 operator and -5% drop");
+            Check(model.Players.Single(p => p.Id == "P3").SwapOperatorId == "P2" && model.Players.Single(p => p.Id == "P3").SwapOperatedReturnBps == -5000, "P3 row shows P2 operator and -50% drop");
+            Check(model.Players.Single(p => p.Id == "P4").SwapOperatorId == "P3" && model.Players.Single(p => p.Id == "P4").SwapOperatedReturnBps == 1000, "P4 row shows P3 operator and +10% gain");
             Check(board.rows.Select(r => r.rank).SequenceEqual(new[] { 1, 2, 3, 4 }), "display ranking never changes the authoritative asset scoreboard");
             state.swapTurn = false;
             Check(BlackWhale.UI.Presentation.LiveScreenModels.Board(board, state, "P1").Ranked.Select(p => p.Id).SequenceEqual(Players), "normal display returns to asset ranking");

@@ -94,6 +94,7 @@ namespace BlackWhale.Tests
             run("classified-augment-effects-information-ledger-and-cumulative-holding-boundaries", Effects);
             run("host-lobby-kick-removes-player-frees-slot-and-preserves-reason", LobbyKick);
             run("chart-alarm-start-end-single-day-dedup-and-reconnect", ChartAlarm);
+            run("stale-complete-phase-does-not-skip-result-screen", StaleCompletePhase);
             return names.ToArray();
         }
         public static string[] RunAugments()
@@ -1169,6 +1170,31 @@ namespace BlackWhale.Tests
             // Leaving INVESTMENT resets tracker cleanly
             state.phase = Protocol.Reveal;
             Check(reconnected.Evaluate(state, view, plans, null).Count == 0, "non-investment phase resets tracker");
+        }
+
+        private static void StaleCompletePhase()
+        {
+            var h = new Harness();
+            h.Choose();
+            h.FinishInfo();
+            h.Deadline(); // INVESTMENT -> MARKET_REVEAL
+            Check(h.Room.Snapshot().phase == Protocol.Reveal, "enters market reveal");
+            h.Deadline(); // MARKET_REVEAL -> RESULT
+            Check(h.Room.Snapshot().phase == Protocol.Result && h.Room.Snapshot().turn == 1, "enters turn 1 result");
+
+            // Bots P2..P4 finish RESULT immediately
+            for (int p = 2; p <= 4; p++)
+                Check(h.Send(p, "COMPLETE_PHASE", new CommandPayload { phase = Protocol.Result }).success, "bot completes result");
+            Check(h.Room.Snapshot().phase == Protocol.Result && h.Room.Snapshot().turn == 1, "waits for P1 on result");
+
+            // Stale P1 COMPLETE_PHASE intended for MARKET_REVEAL arrives late during RESULT
+            var stale = h.Send(1, "COMPLETE_PHASE", new CommandPayload { phase = Protocol.Reveal });
+            Check(!stale.success && stale.errorCode == ErrorCodes.WrongPhase, "stale MARKET_REVEAL complete is rejected during RESULT");
+            Check(h.Room.Snapshot().phase == Protocol.Result && h.Room.Snapshot().turn == 1, "RESULT screen is NOT skipped by stale reveal click");
+
+            // Genuine P1 COMPLETE_PHASE for RESULT advances to turn 2 augment selection
+            Check(h.Send(1, "COMPLETE_PHASE", new CommandPayload { phase = Protocol.Result }).success, "matching RESULT complete succeeds");
+            Check(h.Room.Snapshot().turn == 2 && h.Room.Snapshot().phase == StockRules.AugmentPhase, "advances to turn 2 augment selection");
         }
     }
 }

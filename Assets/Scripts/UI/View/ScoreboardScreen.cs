@@ -35,7 +35,7 @@ namespace BlackWhale.UI.View
 
         private void BuildLive(ScoreboardModel m)
         {
-            ScreenKit.Title(_root, "<b>" + (m.SwapTurn ? "견제 턴 · 누적 손실률 순위" : "전광판") + "</b>   <size=15><color=#B39C74>" + m.Turn + "턴 / " + _turnCount + "턴</color></size>");
+            ScreenKit.Title(_root, "<b>" + (m.SwapTurn ? "전광판 · 교환 턴" : "전광판") + "</b>   <size=15><color=#B39C74>" + m.Turn + "턴 / " + _turnCount + "턴</color></size>");
             BuildTurnStrip(m.Turn, false);
 
             var left = UiKit.Rect(_root, "Ranking");
@@ -102,11 +102,13 @@ namespace BlackWhale.UI.View
             UiKit.Stretch(frame);
 
             var head = ScreenKit.TopStrip(inner, "Head", 8, 22, 14, 14);
+            float colPlayerEnd = m.SwapTurn ? 0.36f : 0.42f;
+            float colAssetEnd = m.SwapTurn ? 0.56f : 0.62f;
             Column(head, "순위", 0.00f, 0.15f, TextAnchor.MiddleLeft, 12, Palette.SubText);
-            Column(head, "플레이어", 0.15f, 0.42f, TextAnchor.MiddleLeft, 12, Palette.SubText);
-            Column(head, m.SwapTurn ? "조종 계좌" : "총자산", 0.42f, 0.62f, TextAnchor.MiddleRight, 12, Palette.SubText);
-            Column(head, m.SwapTurn ? "누적 손실률" : "이번 턴", 0.62f, 0.80f, TextAnchor.MiddleRight, 12, Palette.SubText);
-            Column(head, m.SwapTurn ? "견제 보너스" : "누적", 0.80f, 1.00f, TextAnchor.MiddleRight, 12, Palette.SubText);
+            Column(head, "플레이어", 0.15f, colPlayerEnd, TextAnchor.MiddleLeft, 12, Palette.SubText);
+            Column(head, "총자산", colPlayerEnd, colAssetEnd, TextAnchor.MiddleRight, 12, Palette.SubText);
+            Column(head, m.SwapTurn ? "운용 · 변동" : "이번 턴", colAssetEnd, 0.80f, TextAnchor.MiddleRight, 12, Palette.SubText);
+            Column(head, "누적", 0.80f, 1.00f, TextAnchor.MiddleRight, 12, Palette.SubText);
 
             const float rowTop = 36, rowStep = 68;
             var ranked = m.Ranked.ToList();
@@ -136,18 +138,32 @@ namespace BlackWhale.UI.View
                 band.rectTransform.offsetMin = new Vector2(-8, 0);
                 band.rectTransform.offsetMax = new Vector2(-4, 0);
 
-                Column(cols, "<b>" + p.Name + "</b>" + (p.IsMe ? "  <size=11><color=#A08A66>나</color></size>" : ""), 0.15f, 0.42f, TextAnchor.MiddleLeft, 16, Palette.Text);
-                if (m.SwapTurn) {
-                    Column(cols, p.SwapAccountId ?? "", .42f, .62f, TextAnchor.MiddleRight, 14, Palette.Text);
-                    Column(cols, DisplayFormat.Percent(-p.SwapReturnBps, false), .62f, .80f, TextAnchor.MiddleRight, 16, Palette.Text);
-                    Column(cols, DisplayFormat.SignedMoney(p.SwapBonus), .80f, 1f, TextAnchor.MiddleRight, 13, Palette.Text);
-                    continue;
-                }
+                string playerLabel = "<b>" + p.Name + "</b>" + (p.IsMe ? "  <size=11><color=#A08A66>나</color></size>" : "");
+                if (m.SwapTurn && p.SwapBonus > 0)
+                    playerLabel += "\n<size=10><color=#FFD84D>★ 견제왕 +" + DisplayFormat.Money(p.SwapBonus) + "</color></size>";
+                Column(cols, playerLabel, 0.15f, colPlayerEnd, TextAnchor.MiddleLeft, 15, Palette.Text);
                 Color resultColor = p.TurnReturnBps > 0 ? Palette.Good : p.TurnReturnBps < 0 ? Palette.Bad : Palette.Text;
                 if (p.TurnReturnBps != 0)
                     bg.color = new Color(resultColor.r, resultColor.g, resultColor.b, 0.08f);
-                var assets = Column(cols, DisplayFormat.Money(p.TotalAssets), 0.42f, 0.62f, TextAnchor.MiddleRight, 16, resultColor);
-                var turnReturn = Column(cols, ScreenKit.Signed(p.TurnReturnBps), 0.62f, 0.80f, TextAnchor.MiddleRight, 16, resultColor);
+                var assets = Column(cols, DisplayFormat.Money(p.TotalAssets), colPlayerEnd, colAssetEnd, TextAnchor.MiddleRight, 16, resultColor);
+                Text turnReturn = null;
+                if (m.SwapTurn && !string.IsNullOrEmpty(p.SwapOperatorId))
+                {
+                    string opHex = ColorUtility.ToHtmlStringRGB(Palette.Player(p.SwapOperatorId));
+                    string opName = string.IsNullOrEmpty(p.SwapOperatorName) ? p.SwapOperatorId : p.SwapOperatorName;
+                    int opBps = p.SwapOperatedReturnBps;
+                    string deltaText = opBps < 0
+                        ? "<color=#EF4444><b>" + DisplayFormat.Percent(-opBps, false) + " 하락</b></color>"
+                        : opBps > 0
+                            ? "<color=#22C55E><b>" + DisplayFormat.Percent(opBps, false) + " 상승</b></color>"
+                            : "<color=#B39C74>0% 변동 없음</color>";
+                    Column(cols, "<size=12><color=#" + opHex + "><b>" + opName + "</b></color> 운용</size>\n<size=13>" + deltaText + "</size>",
+                        colAssetEnd, 0.80f, TextAnchor.MiddleRight, 13, Palette.Text);
+                }
+                else
+                {
+                    turnReturn = Column(cols, ScreenKit.Signed(p.TurnReturnBps), colAssetEnd, 0.80f, TextAnchor.MiddleRight, 16, resultColor);
+                }
                 Column(cols, ScreenKit.Signed(p.CumulativeReturnBps) + "\n<size=11><color=#B39C74>" + DisplayFormat.SignedMoney(p.CumulativeProfit) + "</color></size>",
                     0.80f, 1.00f, TextAnchor.MiddleRight, 16, Palette.Text);
 
@@ -165,8 +181,11 @@ namespace BlackWhale.UI.View
                 }
                 if (p.PrevTotalAssets.HasValue)
                     UiAnim.Count(assets, p.PrevTotalAssets.Value, p.TotalAssets, v => DisplayFormat.Money(v), UiAnim.CountSeconds, delay);
-                UiAnim.Count(turnReturn, 0, p.TurnReturnBps, v => ScreenKit.Signed((int)v), UiAnim.CountSeconds, delay);
-                if (p.TurnReturnBps != 0) UiAnim.Pulse(turnReturn.rectTransform, delay + UiAnim.CountSeconds, 1.08f);
+                if (turnReturn != null)
+                {
+                    UiAnim.Count(turnReturn, 0, p.TurnReturnBps, v => ScreenKit.Signed((int)v), UiAnim.CountSeconds, delay);
+                    if (p.TurnReturnBps != 0) UiAnim.Pulse(turnReturn.rectTransform, delay + UiAnim.CountSeconds, 1.08f);
+                }
             }
             foreach (var r in movedUp) r.SetAsLastSibling(); // 올라오는 줄이 위에 보이게
 

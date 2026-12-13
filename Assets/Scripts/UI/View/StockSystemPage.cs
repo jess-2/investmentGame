@@ -167,7 +167,10 @@ namespace BlackWhale.UI.View
         private readonly Dictionary<string, Card> cards = new Dictionary<string, Card>();
         private readonly Dictionary<string, int> targets = new Dictionary<string, int>();
         private string builtKey, draggingCompany, focus = "AI";
-        private Text summary;
+        private Text summary, balanceSummary;
+        private float summaryTop;
+        private string lastBalanceKey;
+        private long? lastBalanceValue;
         private Button finish;
         public Action<string> OpenPlan;
         /// <summary>차트 알람 등 즉시 상단에 띄울 짧은 알림 배너.</summary>
@@ -205,14 +208,21 @@ namespace BlackWhale.UI.View
         }
         public void Build()
         {
-            cards.Clear(); targets.Clear(); draggingCompany = null; builtKey = BuildKey;
+            cards.Clear(); targets.Clear(); draggingCompany = null; summary = null; balanceSummary = null; builtKey = BuildKey;
             if (!controller.HasCurrentPlayerView || Portfolio == null) { Label(root, "이번 턴의 주식·증강 정보를 기다리고 있습니다.", 0, 80); return; }
             if (State.phase == StockRules.AugmentPhase) { BuildAugments(); return; }
             if (State.phase == DrawRules.Phase) { drawPanel = new DrawTurnPanel(controller); drawPanel.Build(root, BuildKey); return; }
             if (State.phase == DrawRules.VotePhase) { votePanel = new DrawVotePanel(controller); votePanel.Build(root, BuildKey); return; }
             foreach (string id in UiRules.CompanyIds) targets[id] = Holding(id);
             if (State.phase == Protocol.Selection) BuildOrderStrip();
-            summary = Label(root, "", State.phase == Protocol.Investment ? 2 : 49, 29, 13); summary.name = "StockPurchaseSummary";
+            summaryTop = State.phase == Protocol.Investment ? 2 : 49;
+            summary = Label(root, "", summaryTop, 29, 13); summary.name = "StockPurchaseSummary";
+            summary.horizontalOverflow = HorizontalWrapMode.Overflow;
+            summary.verticalOverflow = VerticalWrapMode.Overflow;
+            balanceSummary = Label(root, "", summaryTop, 29, 13); balanceSummary.name = "StockPurchaseBalance";
+            balanceSummary.horizontalOverflow = HorizontalWrapMode.Overflow;
+            balanceSummary.verticalOverflow = VerticalWrapMode.Overflow;
+            balanceSummary.rectTransform.pivot = new Vector2(0f, 0.5f);
             var grid = UiKit.Rect(root, "ShareMarketGrid"); UiKit.Stretch(grid, 0, State.phase == Protocol.Investment ? 34 : 82, 0, State.phase == Protocol.Investment ? 2 : 44);
             for (int i = 0; i < UiRules.CompanyIds.Length; i++)
             {
@@ -607,13 +617,18 @@ namespace BlackWhale.UI.View
             bool pending = controller.Store.HasPending(StockRules.Trade);
             if (synchronize && !pending && draggingCompany == null)
                 foreach (var id in UiRules.CompanyIds) targets[id] = Holding(id);
-            if (summary != null) summary.text = State.phase == Protocol.Selection
-                ? (Editable ? "내 차례 · 남은 매수 " + Portfolio.draftSharesRemaining + "/15주" : pending ? "매수 처리 중" : LiveScreenModels.Name(State, State.currentPlayerId) + " 차례") + " · 보유 " + Portfolio.usedSlots + "/30주 · BANK " + Portfolio.CashSlots + "주"
-                : State.phase == Protocol.Info ? "정보 탐색 · 차트를 누르면 크게 볼 수 있습니다."
-                : State.phase == Protocol.Investment && State.swapTurn ? "<color=#EF4444><b>교환 턴</b></color> · <b>" + MeName + " 계좌</b> 조종 중 · <b>" + StockRules.CurrentDay(State, Portfolio) + "/30일차</b> · 보유 " + Portfolio.usedSlots + "/30칸"
-                : State.phase == Protocol.Investment ? (State.leverageCount > 0 ? "<color=#EF4444><b>레버리지 " + (State.leverageCompanies != null && State.leverageCompanies.Length > 0 ? "[" + string.Join(", ", State.leverageCompanies.Distinct()) + "]" : State.leverageCount + "명") + "</b></color> · " : "")
-                    + "실시간 매매 · <b>" + StockRules.CurrentDay(State, Portfolio) + "/30일차</b> · 보유 <b>" + Portfolio.usedSlots + "/30칸</b> (현금 " + Portfolio.CashSlots + "칸)"
-                : "확정된 기업별 주식 현황 · 차트를 눌러 확인하세요.";
+            if (summary != null)
+            {
+                int currentDay = StockRules.CurrentDay(State, Portfolio) ?? 0;
+                summary.text = State.phase == Protocol.Selection
+                    ? (Editable ? "내 차례 · 남은 매수 " + Portfolio.draftSharesRemaining + "/15주" : pending ? "매수 처리 중" : LiveScreenModels.Name(State, State.currentPlayerId) + " 차례") + " · 보유 " + Portfolio.usedSlots + "/30주 · BANK " + Portfolio.CashSlots + "주"
+                    : State.phase == Protocol.Info ? "정보 탐색 · 차트를 누르면 크게 볼 수 있습니다."
+                    : State.phase == Protocol.Investment && State.swapTurn ? "<color=#EF4444><b>교환 턴</b></color> · <color=#" + ColorUtility.ToHtmlStringRGB(Palette.Player(Me)) + "><b>" + MeName + " 계좌</b></color> 조종 중 · <b>" + currentDay + "/30일차</b> · 보유 " + Portfolio.usedSlots + "/30칸"
+                    : State.phase == Protocol.Investment ? (State.leverageCount > 0 ? "<color=#EF4444><b>레버리지 " + (State.leverageCompanies != null && State.leverageCompanies.Length > 0 ? "[" + string.Join(", ", State.leverageCompanies.Distinct()) + "]" : State.leverageCount + "명") + "</b></color> · " : "")
+                        + "실시간 매매 · <b>" + currentDay + "/30일차</b> · 보유 <b>" + Portfolio.usedSlots + "/30칸</b> (현금 " + Portfolio.CashSlots + "칸)"
+                    : "확정된 기업별 주식 현황 · 차트를 눌러 확인하세요.";
+                RefreshBalanceSummary();
+            }
             foreach (var pair in cards)
             {
                 string id = pair.Key; var card = pair.Value;
@@ -914,6 +929,65 @@ namespace BlackWhale.UI.View
                 UiAnim.FlipIn(cell, "augment:" + State.turn + ":" + i + ":" + id, 0.05f + i * 0.1f, 0.28f);
             }
         }
+        private static string FormatBalanceSummary(long amount, long startingAssets, bool swapTurn, string accountId, string accountName, int? exactBps = null)
+        {
+            string label = swapTurn
+                ? "<color=#" + ColorUtility.ToHtmlStringRGB(Palette.Player(accountId)) + "><b>" + accountName + "의 자산</b></color>  "
+                : "<color=#D9C7A0><b>내 자산</b></color>  ";
+            long delta = amount - startingAssets;
+            int returnBps = exactBps ?? (startingAssets > 0 ? (int)Math.Round(delta * 10000.0 / startingAssets) : 0);
+            string pnlText;
+            if (delta > 0 || (delta == 0 && returnBps > 0))
+                pnlText = "  <size=15><color=#34E88A><b>▲ " + FormatCompactProfit(delta) + " (" + DisplayFormat.Percent(returnBps) + ")</b></color></size>";
+            else if (delta < 0 || (delta == 0 && returnBps < 0))
+                pnlText = "  <size=15><color=#FF5A5A><b>▼ " + FormatCompactProfit(delta) + " (" + DisplayFormat.Percent(returnBps) + ")</b></color></size>";
+            else
+                pnlText = "  <size=14><color=#B39C74>0 (0%)</color></size>";
+            return label + "<size=20><color=#FFD84D><b>" + DisplayFormat.Money(amount) + "</b></color></size>" + pnlText;
+        }
+
+        private void RefreshBalanceSummary()
+        {
+            if (balanceSummary == null) return;
+            bool show = State != null && (State.phase == Protocol.Selection || State.phase == Protocol.Info || State.phase == Protocol.Investment);
+            var liveAsset = show ? State.liveAssets?.FirstOrDefault(a => a.playerId == Me) : null;
+            long? activeBalance = show ? (liveAsset?.totalAssets ?? controller.Store.View?.assets) : null;
+            balanceSummary.gameObject.SetActive(activeBalance.HasValue);
+            if (!activeBalance.HasValue) return;
+
+            float leftX = 4f + (summary != null ? summary.preferredWidth : 0f) + 20f;
+            balanceSummary.rectTransform.offsetMin = new Vector2(leftX, -summaryTop - 29f);
+            balanceSummary.rectTransform.offsetMax = new Vector2(-4f, -summaryTop);
+
+            long next = activeBalance.Value;
+            long starting = liveAsset != null && liveAsset.startingAssets > 0 ? liveAsset.startingAssets : next;
+            int? finalBps = liveAsset != null ? liveAsset.turnReturnBps : (int?)null;
+            bool swap = State.swapTurn;
+            string accountId = Me;
+            string accountName = MeName;
+            string key = State.turn + ":" + accountId + ":" + swap;
+            if (key != lastBalanceKey || !lastBalanceValue.HasValue)
+            {
+                lastBalanceKey = key;
+                lastBalanceValue = next;
+                balanceSummary.text = FormatBalanceSummary(next, starting, swap, accountId, accountName, finalBps);
+                return;
+            }
+            if (next != lastBalanceValue.Value)
+            {
+                long prev = lastBalanceValue.Value;
+                lastBalanceValue = next;
+                UiAnim.Count(balanceSummary, prev, next,
+                    v => FormatBalanceSummary(v, starting, swap, accountId, accountName, v == next ? finalBps : (int?)null),
+                    UiAnim.CountSeconds);
+                UiAnim.Pulse(balanceSummary.rectTransform, 0f, 1.07f);
+            }
+            else if (string.IsNullOrEmpty(balanceSummary.text))
+            {
+                balanceSummary.text = FormatBalanceSummary(next, starting, swap, accountId, accountName, finalBps);
+            }
+        }
+
         private static string FormatCompactProfit(long pnl)
         {
             if (pnl == 0) return "0원";

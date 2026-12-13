@@ -274,30 +274,34 @@ namespace BlackWhale.UI.Tests
                 client.Receive(new ServerMessage { type = "PUBLIC_STATE", state = state }); client.Receive(new ServerMessage { type = "PLAYER_VIEW", playerView = view });
                 TabletView.Create((RectTransform)canvas.transform, controller);
                 yield return new WaitForSecondsRealtime(1.2f); Canvas.ForceUpdateCanvases();
-                foreach (string name in new[] { "SwapOwnAssets", "SwapTargetAssets" })
-                    Assert.AreEqual(Palette.Player("P1"), canvas.GetComponentsInChildren<Image>().Single(i => i.name == name).color, "both sides retain my identity color");
+                Assert.AreEqual(Palette.Player("P1"), canvas.GetComponentsInChildren<Image>().Single(i => i.name == "SwapOwnAssets").color, "own asset card uses local player color");
+                Assert.AreEqual(Palette.Player("P2"), canvas.GetComponentsInChildren<Image>().Single(i => i.name == "SwapTargetAssets").color, "target account card uses target player color");
                 CapturePlanningScreen(canvas.GetComponent<Canvas>(), "swap-assets-change-intro");
                 canvas.GetComponentsInChildren<ClickRelay>().Single(r => r.name == "SwapIntro").OnPointerClick(new PointerEventData(null));
                 yield return null;
                 state.phase = Protocol.Investment; view.phase = state.phase;
                 client.Receive(new ServerMessage { type = "PUBLIC_STATE", state = state }); client.Receive(new ServerMessage { type = "PLAYER_VIEW", playerView = view });
                 yield return new WaitForSecondsRealtime(.5f);
-                var expected = new[] { "P2", "P1", "P4", "P3" };
+                var expected = new[] { "P1", "P2", "P4", "P3" };
                 for (int i = 0; i < 4; i++) {
                     var slot = canvas.GetComponentsInChildren<RectTransform>().Single(r => r.name == "RankSlot" + (i + 1));
                     Assert.AreEqual(Palette.Player(expected[i]), slot.GetComponentsInChildren<Image>().Single(img => img.name == "PlayerFace").color);
                     StringAssert.Contains(expected[i], string.Join(" ", slot.GetComponentsInChildren<Text>().Select(t => t.text)));
                 }
-                StringAssert.Contains("누적 손실 50%", string.Join(" ", canvas.GetComponentsInChildren<Text>().Select(t => t.text)));
+                var slot4Gap = canvas.GetComponentsInChildren<RectTransform>().Single(r => r.name == "RankSlot4")
+                    .GetComponentsInChildren<Text>().Single(t => t.name == "RankGap").text;
+                StringAssert.Contains("P2", slot4Gap);
+                StringAssert.Contains("50% 하락", slot4Gap);
                 var inventory = canvas.GetComponentsInChildren<RectTransform>().Single(r => r.name == "ShareInventory_AI");
                 Assert.AreEqual(10, inventory.GetComponentsInChildren<Image>().Count(i => i.name.StartsWith("ShareUnit_") && i.color == Palette.Player("P1")), "controlled holdings retain my teal color");
                 Assert.AreEqual(10, state.shareMarket.Single(c => c.companyId == "AI").owners.Single(o => o.playerId == "P2").shares, "presentation never changes account ownership");
                 state.liveAssets[1].totalAssets = 80000000; state.liveAssets[1].turnReturnBps = -6000;
                 client.Receive(new ServerMessage { type = "PUBLIC_STATE", state = state });
                 yield return null;
-                var first = canvas.GetComponentsInChildren<RectTransform>().Single(r => r.name == "RankSlot1");
-                StringAssert.Contains("P1", string.Join(" ", first.GetComponentsInChildren<Text>().Select(t => t.text)));
-                StringAssert.Contains("60%", first.GetComponentsInChildren<Text>().Single(t => t.name == "RankAssets").text);
+                var second = canvas.GetComponentsInChildren<RectTransform>().Single(r => r.name == "RankSlot2");
+                StringAssert.Contains("P2", string.Join(" ", second.GetComponentsInChildren<Text>().Select(t => t.text)));
+                StringAssert.Contains("P1", second.GetComponentsInChildren<Text>().Single(t => t.name == "RankGap").text);
+                StringAssert.Contains("60% 하락", second.GetComponentsInChildren<Text>().Single(t => t.name == "RankGap").text);
                 yield return new WaitForSecondsRealtime(3f); Canvas.ForceUpdateCanvases();
                 CapturePlanningScreen(canvas.GetComponent<Canvas>(), "swap-player-colors-and-loss-ranking");
                 ClickPlanning(canvas, "ExpandShare_AI"); yield return new WaitForSecondsRealtime(.4f);
@@ -308,7 +312,7 @@ namespace BlackWhale.UI.Tests
                 state.swapTurn = false; state.turn = 6; view.turn = 6;
                 client.Receive(new ServerMessage { type = "PUBLIC_STATE", state = state }); client.Receive(new ServerMessage { type = "PLAYER_VIEW", playerView = view });
                 yield return null;
-                Assert.IsFalse(canvas.GetComponentsInChildren<Text>().Any(t => t.name == "RankAssets" && t.text.Contains("누적 손실")), "normal turn restores asset display");
+                Assert.IsFalse(canvas.GetComponentsInChildren<Text>().Any(t => t.name == "RankGap" && t.text.Contains("운용")), "normal turn restores standard rank gap display");
             }
             finally { controller.Dispose(); UnityEngine.Object.DestroyImmediate(canvas); }
         }

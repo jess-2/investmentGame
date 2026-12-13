@@ -472,6 +472,8 @@ namespace BlackWhale.Flow
             }
             if (command.type == "COMPLETE_PHASE")
             {
+                if (!string.IsNullOrEmpty(command.payload?.phase) && command.payload.phase != phase)
+                    return CommandResult.Fail(command, "WRONG_PHASE");
                 if (phase == Protocol.AbilitySelection)
                 {
                     if (member.Id != "P1") return CommandResult.Fail(command, "HOST_ONLY");
@@ -900,7 +902,7 @@ namespace BlackWhale.Flow
                     shareOrders = input.payload.shareOrders?.Select(v => v == null ? null : new ShareOrder { companyId = v.companyId, targetShares = v.targetShares }).ToArray(),
                     seatPreferences = (string[])input.payload.seatPreferences?.Clone(),
                     drawing = (int[])input.payload.drawing?.Clone(), drawLabel = input.payload.drawLabel,
-                    chatText = input.payload.chatText } };
+                    chatText = input.payload.chatText, phase = input.payload.phase } };
         }
         private static CommandResult Copy(CommandResult input)
         {
@@ -938,6 +940,7 @@ namespace BlackWhale.Flow
                     if (c.payload.seatPreferences != null) foreach (var seat in c.payload.seatPreferences) writer.Write(seat ?? "");
                     writer.Write(c.payload.drawLabel ?? "");
                     writer.Write(c.payload.chatText ?? "");
+                    writer.Write(c.payload.phase ?? "");
                     writer.Write(c.payload.drawing?.Length ?? -1);
                     if (c.payload.drawing != null) foreach (int point in c.payload.drawing) writer.Write(point);
                     writer.Write(c.payload.investments?.Length ?? -1);
