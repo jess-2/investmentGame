@@ -223,10 +223,10 @@ namespace BlackWhale.Tests
             for (int p = 1; p <= 4; p++) Check(early.Send(p, "COMPLETE_PHASE").success, "early completion");
             Check(early.Room.Snapshot().selectionDeadlineAtServerSeconds == 24, "new pick deadline");
             var h = new Harness(new GameSettings(turns: 1, enableProgressionFeatures: false));
-            var times = new[] { 90, 122, 145, 155, 160 };
+            var times = new[] { 90, 122, 145, 155, 163 }; // 결과 화면 8초(155 → 163)
             var phases = new[] { Protocol.Selection, Protocol.Investment, Protocol.Reveal, Protocol.Result, Protocol.Ended };
             for (int i = 0; i < times.Length; i++)
-            { h.Clock.Seconds = times[i]; h.Room.Tick(); Check(h.Room.Snapshot().phase == phases[i], "160 timeline " + times[i]); }
+            { h.Clock.Seconds = times[i]; h.Room.Tick(); Check(h.Room.Snapshot().phase == phases[i], "163 timeline " + times[i]); }
             Check(h.Market.GetScoreboard(1) != null, "settled real B");
         }
         private static PlayerView StrategyView(int aiExit, int bankExit)
@@ -266,7 +266,7 @@ namespace BlackWhale.Tests
                 new BotPolicy(BotDifficulty.Easy).CompetitionNoise > new BotPolicy(BotDifficulty.Hard).CompetitionNoise, "skill noise decreases with difficulty");
             var stockView = new PlayerView { turn = 1, recipientPlayerId = "P2", companies = new[] { "AI", "BIO", "SPACE", "FOOD", "AUTO", "BANK" }
                 .Select(id => new VisibleCompany { companyId = id }).ToArray(), portfolio = new PortfolioState {
-                    candidates = new[] { "CASH_INTEREST", "BIO_RESEARCH", "ANALYST" }, holdings = new[] { "AI", "BIO", "SPACE", "FOOD", "AUTO", "BANK" }
+                    candidates = new[] { "HIDDEN_LOSS_CONTROL", "MAJOR_SHAREHOLDER", "DIVERSIFY" }, holdings = new[] { "AI", "BIO", "SPACE", "FOOD", "AUTO", "BANK" }
                         .Select(id => new PortfolioHolding { companyId = id }).ToArray() } };
             var stockState = new PublicState { shareMarket = stockView.companies.Select(c => new CompanyShareState {
                 companyId = c.companyId, owners = Array.Empty<ShareOwner>() }).ToArray() };
@@ -275,8 +275,8 @@ namespace BlackWhale.Tests
             var strategic = new InformationBotStrategy(31, new BotPolicy(BotDifficulty.Hard, BotPersonality.Strategic));
             Check(new[] { "AI", "BIO", "SPACE" }.Contains(adventure.RankStockCompanies(stockView, stockState)[0]), "adventurous sector preference");
             Check(new[] { "FOOD", "AUTO" }.Contains(stable.RankStockCompanies(stockView, stockState)[0]), "stable sector preference");
-            Check(adventure.SelectAugment(stockView) == "BIO_RESEARCH" && stable.SelectAugment(stockView) == "CASH_INTEREST" &&
-                strategic.SelectAugment(stockView) == "ANALYST", "personality aligned augments");
+            Check(adventure.SelectAugment(stockView) == "MAJOR_SHAREHOLDER" && stable.SelectAugment(stockView) == "HIDDEN_LOSS_CONTROL" &&
+                strategic.SelectAugment(stockView) == "DIVERSIFY", "personality aligned augments");
             int waiting = adventure.StockTarget(stockView, stockState, "AI", 0);
             Check(waiting == 0 && adventure.StockTarget(stockView, stockState, "AI", 0) == waiting, "reaction delay is sampled once per day");
             Check(adventure.StockTarget(stockView, stockState, "AI", 1) == 10, "adventurous bot enters after delay");
@@ -392,7 +392,7 @@ namespace BlackWhale.Tests
                 var state = h.Room.Snapshot(); Check(state.turn == t && state.selectionIndex == 0, "fresh turn " + t);
                 Check(h.Market.GetSelectedCompanies("P1").Length == 0 && !h.Market.IsOrderLocked("P1"), "selections/orders reset");
                 if (t <= 8) Check(state.seatPlayerIds[0] == "P" + ((t - 1) % 4 + 1), "seat rotation " + t);
-                int duration = t == 3 || t == 6 || t == 9 ? 175 : 160;
+                int duration = t == 3 || t == 6 || t == 9 ? 178 : 163; // 결과 화면 8초 포함
                 h.Clock.Seconds = start + duration - 0.001; h.Room.Tick();
                 Check(h.Room.Snapshot().turn == t && h.Room.Snapshot().phase == Protocol.Result, "result before next turn");
                 h.Clock.Seconds = start + duration; h.Room.Tick(); start += duration;
@@ -463,17 +463,17 @@ namespace BlackWhale.Tests
         }
         private static void AuctionDeadline()
         {
-            foreach (double receipt in new[] { 334.999, 335.0 })
+            foreach (double receipt in new[] { 340.999, 341.0 })
             {
-                var h = new Harness(); h.Start(); h.Clock.Seconds = 320; h.Room.Tick();
+                var h = new Harness(); h.Start(); h.Clock.Seconds = 326; h.Room.Tick(); // 결과 화면 8초: 1·2턴이 3초씩 길어져 3턴은 326초에 시작
                 Check(h.Room.Snapshot().turn == 3 && h.Room.Snapshot().phase == Protocol.Auction, "auction timeline");
                 var command = new Command { type = "SUBMIT_BID", requestId = "auction-boundary", turn = 3, payload = new CommandPayload { bidAmount = 10 } };
-                h.Clock.Seconds = 340;
+                h.Clock.Seconds = 346;
                 var result = h.Room.ProcessCommandAt("c1", command, receipt);
-                Check(result.success == (receipt < 335), "auction receipt boundary");
+                Check(result.success == (receipt < 341), "auction receipt boundary");
                 h.Room.Tick();
-                Check(h.Room.Snapshot().phase == Protocol.Info && h.Room.Snapshot().phaseEndsAtServerSeconds == 425, "auction adds fifteen, INFO ninety");
-                Check(h.Room.ProcessCommandAt("c1", command, 340).success == result.success, "bid replay after phase");
+                Check(h.Room.Snapshot().phase == Protocol.Info && h.Room.Snapshot().phaseEndsAtServerSeconds == 431, "auction adds fifteen, INFO ninety");
+                Check(h.Room.ProcessCommandAt("c1", command, 346).success == result.success, "bid replay after phase");
             }
         }
         private static void FinalRanking()

@@ -86,7 +86,7 @@ namespace BlackWhale.UI.View
             rt.offsetMax = new Vector2(-12, 46);
             if (!can)
             {
-                var reason = UiKit.Label(inner, m.Enabled ? ShopRules.Explain(block) : m.UnavailableReason, 11, Palette.Up, TextAnchor.LowerCenter);
+                var reason = UiKit.Label(inner, m.Enabled ? ShopRules.Explain(block) : m.UnavailableReason, 11, Palette.Bad, TextAnchor.LowerCenter);
                 UiKit.Stretch(reason.rectTransform, 8, 0, 8, 48);
                 reason.rectTransform.anchorMax = new Vector2(1, 0);
                 reason.rectTransform.offsetMax = new Vector2(-8, 64);

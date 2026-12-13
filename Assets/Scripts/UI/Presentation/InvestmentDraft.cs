@@ -246,4 +246,97 @@ namespace BlackWhale.UI.Presentation
             return Turn == currentTurn ? Get(companyId).Intervals : Array.Empty<Interval>();
         }
     }
+
+    public enum ChartAlarmKind { Single, Start, End }
+
+    public struct ChartAlarmHit
+    {
+        public string CompanyId;
+        public int Day;
+        public ChartAlarmKind Kind;
+
+        public string CardTag => Kind == ChartAlarmKind.Start
+            ? "★ " + Day + "일 알람 시작"
+            : Kind == ChartAlarmKind.End
+                ? "★ " + Day + "일 알람 종료"
+                : "★ " + Day + "일 알람";
+
+        public string BannerPart => "<b>" + CompanyId + "</b> " + Day + "일"
+            + (Kind == ChartAlarmKind.Start ? " 시작" : Kind == ChartAlarmKind.End ? " 종료" : "");
+    }
+
+    /// <summary>
+    /// 실시간 매매(INVESTMENT) 중 차트가 사용자가 설정한 알람 날짜(단일일 또는 구간 시작·종료일)에
+    /// 도달했는지 판정한다. 같은 날 중복 울림과 중간 재접속 시 과거 알람 몰아 울림을 방지한다.
+    /// </summary>
+    public sealed class ChartAlarmTracker
+    {
+        private string phaseKey;
+        private int lastCheckedDay = -1;
+
+        public void Reset()
+        {
+            phaseKey = null;
+            lastCheckedDay = -1;
+        }
+
+        public List<ChartAlarmHit> Evaluate(PublicState state, PlayerView view, TradePlanBook plans, string endReason)
+        {
+            var hits = new List<ChartAlarmHit>();
+            if (state == null || !state.stockSystem || state.phase != Protocol.Investment)
+            {
+                Reset();
+                return hits;
+            }
+            if (view?.portfolio == null || plans == null || state.paused || !string.IsNullOrEmpty(endReason))
+                return hits;
+
+            string key = state.turn + ":" + state.phase + ":" + state.developerRevision;
+            int currentDay = Math.Max(0, Math.Min(30, view.portfolio.processedDay));
+            if (key != phaseKey)
+            {
+                phaseKey = key;
+                lastCheckedDay = currentDay;
+                if (currentDay == 0) CollectDay(0, state, view, plans, hits);
+                return hits;
+            }
+            if (currentDay <= lastCheckedDay) return hits;
+            for (int day = lastCheckedDay + 1; day <= currentDay; day++)
+                CollectDay(day, state, view, plans, hits);
+            lastCheckedDay = currentDay;
+            return hits;
+        }
+
+        private static void CollectDay(int day, PublicState state, PlayerView view, TradePlanBook plans, List<ChartAlarmHit> hits)
+        {
+            foreach (string companyId in UiRules.CompanyIds)
+            {
+                var intervals = plans.ChartIntervals(view, state.turn, companyId, false);
+                if (intervals == null || intervals.Length == 0) continue;
+                bool hasSingle = false, hasStart = false, hasEnd = false;
+                foreach (var iv in intervals)
+                {
+                    if (iv == null) continue;
+                    if (iv.entryDay == iv.exitDay)
+                    {
+                        if (day == iv.entryDay) hasSingle = true;
+                    }
+                    else
+                    {
+                        if (day == iv.entryDay) hasStart = true;
+                        if (day == iv.exitDay) hasEnd = true;
+                    }
+                }
+                if (hasStart) hits.Add(new ChartAlarmHit { CompanyId = companyId, Day = day, Kind = ChartAlarmKind.Start });
+                else if (hasEnd) hits.Add(new ChartAlarmHit { CompanyId = companyId, Day = day, Kind = ChartAlarmKind.End });
+                else if (hasSingle) hits.Add(new ChartAlarmHit { CompanyId = companyId, Day = day, Kind = ChartAlarmKind.Single });
+            }
+        }
+
+        public static string FormatBanner(IList<ChartAlarmHit> hits)
+        {
+            if (hits == null || hits.Count == 0) return "";
+            return "<color=#FFD166><b>★ 알람</b></color>  " + string.Join(" · ", hits.Select(h => h.BannerPart));
+        }
+    }
 }

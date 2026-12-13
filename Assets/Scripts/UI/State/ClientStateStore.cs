@@ -40,8 +40,6 @@ namespace BlackWhale.UI.State
     {
         public BlackWhale.UI.Presentation.TradePlanBook TradePlans { get; } = new BlackWhale.UI.Presentation.TradePlanBook();
         public ClientStateStore() { TradePlans.Changed += Raise; }
-        public bool RumorsVisible { get; private set; } = true;
-        public void ToggleRumors() { RumorsVisible = !RumorsVisible; Raise(); }
         private sealed class PendingRequest
         {
             public string Type;
@@ -75,6 +73,10 @@ namespace BlackWhale.UI.State
         public event Action<ClientError> ErrorReceived;
         /// <summary>시간 초과로 서버가 대신 처리한 행동(자동 선택·기본 주문). 인자 = 결과 type.</summary>
         public event Action<string> AutomaticActionReceived;
+        /// <summary>실시간 경쟁 채팅/퀵 리액션 수신 이벤트.</summary>
+        public event Action<ChatMessage> ChatReceived;
+        private readonly List<ChatMessage> _chats = new List<ChatMessage>();
+        public IReadOnlyList<ChatMessage> RecentChats => _chats;
 
         public int CurrentTurn => Math.Max(Public?.turn ?? 0, View?.turn ?? 0);
 
@@ -144,10 +146,19 @@ namespace BlackWhale.UI.State
                 case ServerMessageTypes.CommandResult: return ApplyResult(message.response);
                 case ServerMessageTypes.MarketReveal: return SetRevealed(message.revealedMarket);
                 case ServerMessageTypes.Scoreboard: return SetScoreboard(message.scoreboard);
+                case ServerMessageTypes.ChatMessage:
+                    if (message.chat == null || string.IsNullOrEmpty(message.chat.text)) return ApplyOutcome.Ignored;
+                    var copy = new ChatMessage { playerId = message.chat.playerId, text = message.chat.text, serverSeconds = message.chat.serverSeconds };
+                    _chats.Add(copy);
+                    if (_chats.Count > 24) _chats.RemoveAt(0);
+                    ChatReceived?.Invoke(copy);
+                    return ApplyOutcome.Applied;
                 case ServerMessageTypes.RoomEnded:
                 case ServerMessageTypes.JoinRejected:
                 case ServerMessageTypes.Disconnected:
-                    EndReason = string.IsNullOrEmpty(message.errorCode) ? message.type : message.errorCode;
+                    // Preserve a specific termination reason (e.g., KICKED) when the socket close follows.
+                    if (string.IsNullOrEmpty(EndReason) || message.type != ServerMessageTypes.Disconnected)
+                        EndReason = string.IsNullOrEmpty(message.errorCode) ? message.type : message.errorCode;
                     _pending.Clear();
                     Raise();
                     return ApplyOutcome.Applied;
@@ -193,7 +204,6 @@ namespace BlackWhale.UI.State
 
             BeginTurnIfNewer(view.turn);
             View = DtoCopy.Copy(view);
-            if (view.informationExchanges?.Any(e => e.status == "PENDING") == true) _completedPhases.Remove(view.turn + "|" + Protocol.Info);
             TradePlans.EntryAtOpen = view.entryAtOpen;
             TradePlans.RestoreReservations(view.reservedInvestments);
             if (string.IsNullOrEmpty(LocalPlayerId)) LocalPlayerId = view.recipientPlayerId ?? "";

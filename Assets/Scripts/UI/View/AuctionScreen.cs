@@ -38,7 +38,7 @@ namespace BlackWhale.UI.View
             ScreenKit.Title(_root, "<b>" + m.Turn + "턴 입찰</b>   <size=16>" + AuctionCatalog.Title(m.Kind) + "</size>");
             _validInput = true;
             _clock = ScreenKit.Chip(_root, m.Result != null ? "마감" : "남은 시간 " + DisplayFormat.Clock(m.SecondsLeft),
-                m.Result != null ? Palette.Disabled : (m.SecondsLeft <= 5 ? Palette.Up : ScreenKit.Ink), m.Result != null ? Palette.SubText : Color.white,
+                m.Result != null ? Palette.Disabled : (m.SecondsLeft <= 5 ? Palette.Bad : ScreenKit.Ink), m.Result != null ? Palette.SubText : Color.white,
                 new Vector2(1, 1), new Vector2(1, 1), new Vector2(-4, -4), 130, 28, 14).GetComponentInChildren<Text>();
             var count = UiKit.Label(_root, m.Result != null ? "공개된 입찰 결과" : m.SubmittedCount < 0 ? (m.Submitted ? "내 입찰 제출됨 · 금액 비공개" : "내 입찰 미제출 · 금액 비공개")
                 : "제출 " + m.SubmittedCount + "/" + m.PlayerCount + "명 <size=11>(금액은 비공개)</size>", 13, Palette.SubText, TextAnchor.MiddleRight);
@@ -117,7 +117,7 @@ namespace BlackWhale.UI.View
                 b.interactable = !m.Submitted;
             }
 
-            _validation = UiKit.Label(inner, "", 13, Palette.Up, TextAnchor.MiddleLeft);
+            _validation = UiKit.Label(inner, "", 13, Palette.Bad, TextAnchor.MiddleLeft);
             var valRt = ScreenKit.TopStrip(inner, "Validation", 98, 22, 18, 18);
             _validation.rectTransform.SetParent(valRt, false);
             UiKit.Stretch(_validation.rectTransform);

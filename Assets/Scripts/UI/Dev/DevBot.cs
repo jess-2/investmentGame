@@ -22,15 +22,9 @@ namespace BlackWhale.UI.Dev
         private readonly PhaseClock clock = new PhaseClock();
         private PublicState syncedState;
         private string stateKey = "";
-        private int currentTurn = -1, currentRevision = -1, purchases, failures, orderAttempts, exchangeAttempts, rumorAttempts;
+        private int currentTurn = -1, currentRevision = -1, purchases, failures, orderAttempts;
         private float since;
         private readonly HashSet<string> attempted = new HashSet<string>();
-        private readonly HashSet<string> triedExchangeTargets = new HashSet<string>();
-        private readonly HashSet<string> sentRumorTargets = new HashSet<string>();
-        private readonly HashSet<string> seenExchangeOutcomes = new HashSet<string>();
-        private readonly HashSet<string> seenSegments = new HashSet<string>();
-        private string boardAllocationKey;
-        private Dictionary<string, int> boardAllocation;
         public IGameClient Client { get; }
         public GameClientController Controller => controller;
         public DevBot(IGameClient client, float thinkSeconds, int seed = 1, BotDifficulty difficulty = BotDifficulty.Normal, BotPersonality personality = BotPersonality.Strategic)
@@ -66,11 +60,7 @@ namespace BlackWhale.UI.Dev
                     personality = style; difficulty = selected; strategy = new InformationBotStrategy(seed, new BotPolicy(selected, style));
                 }
             }
-            if (currentTurn != s.turn || currentRevision != s.developerRevision) {
-                currentTurn = s.turn; currentRevision = s.developerRevision;
-                purchases = failures = orderAttempts = exchangeAttempts = rumorAttempts = 0;
-                attempted.Clear(); triedExchangeTargets.Clear(); sentRumorTargets.Clear(); seenExchangeOutcomes.Clear(); seenSegments.Clear();
-            }
+            if (currentTurn != s.turn || currentRevision != s.developerRevision) { currentTurn = s.turn; currentRevision = s.developerRevision; purchases = failures = orderAttempts = 0; attempted.Clear(); }
             string key = s.turn + "|" + s.phase + "|" + s.selectionIndex + "|" + s.currentPlayerId + "|" + s.developerRevision;
             if (key != stateKey) { stateKey = key; since = now; actionDelay = s.stockSystem ? strategy.NextReactionSeconds() : 0; }
             if (now - since < thinkSeconds + (s.stockSystem && s.phase == Protocol.Investment ? 0 : actionDelay)) return;
@@ -82,6 +72,31 @@ namespace BlackWhale.UI.Dev
                     controller.ChooseAugment(strategy.SelectAugment(view), strategy.RankStockCompanies(view, s).FirstOrDefault() ?? "AI");
                 return;
             }
+            if (s.stockSystem && s.phase == DrawRules.Phase)
+            {
+                // [실험] 그리기 턴: 그럴듯한 그래프를 한 장 그려 낸다.
+                if (s.draw?.submittedIds?.Contains(controller.LocalPlayerId) != true && !controller.Store.HasPending(DrawRules.Submit))
+                { controller.SubmitDrawing(DrawRules.AutoDrawing(unchecked(seed * 7919 + s.turn * 131))); since = now; }
+                return;
+            }
+            if (s.stockSystem && s.phase == DrawRules.VotePhase)
+            {
+                // [실험] 그림 투표: 내 그림이 아닌 것 중 표가 가장 많은 그림(몰표 = 적중 코인)에, 없으면 아무거나.
+                if (string.IsNullOrEmpty(view.drawVote) && s.draw?.votedIds?.Contains(controller.LocalPlayerId) != true && !controller.Store.HasPending(DrawRules.Vote) && s.draw?.cards?.Length > 0)
+                {
+                    var mine = view.drawing == null || view.drawing.Length == 0 ? null : DrawRules.VisiblePart(view.drawing);
+                    string ownLabel = DrawRules.NullIfEmpty(view.drawOwnLabel);
+                    var options = s.draw.cards.Select((c, i) => new { c.label, count = s.draw.voteCounts?.Length > i ? s.draw.voteCounts[i] : 0, own = ownLabel != null ? c.label == ownLabel : (mine != null && c.points.SequenceEqual(mine)) })
+                        .Where(o => !o.own).ToArray();
+                    if (options.Length > 0)
+                    {
+                        int best = options.Max(o => o.count);
+                        var top = options.Where(o => o.count == best).ToArray();
+                        controller.VoteDrawing(top[Math.Abs(seed * 31 + s.turn) % top.Length].label); since = now;
+                    }
+                }
+                return;
+            }
             if (s.stockSystem && s.phase == Protocol.Selection)
             {
                 if (!controller.CanDraftShares()) return;
@@ -90,7 +105,7 @@ namespace BlackWhale.UI.Dev
                 var ranked = ranks.Select(id => s.shareMarket.First(c => c.companyId == id));
                 int budget = Math.Min(p.CashSlots, p.draftSharesRemaining);
                 var shareOrders = new System.Collections.Generic.List<ShareOrder>();
-                foreach (var c in ranked)
+                foreach (var c in ranked.Where(company => company.companyId != "BANK"))
                 {
                     int own = p.holdings.First(v => v.companyId == c.companyId).shares;
                     int remaining = StockRules.Supply - c.owners.Sum(v => v.shares + v.reserved);
@@ -101,72 +116,58 @@ namespace BlackWhale.UI.Dev
                 if (shareOrders.Count > 0) { controller.TradeShares(shareOrders.ToArray()); since = now; return; }
                 controller.PassStockDraft(); since = now; return;
             }
-            if (s.stockSystem && view != null) {
-                foreach (var ex in view.informationExchanges ?? Array.Empty<InformationExchange>()) {
-                    if ((ex.status == "ACCEPTED" || ex.status == "REJECTED") && seenExchangeOutcomes.Add(ex.id + ":" + ex.status)) {
-                        string other = ex.senderId == controller.LocalPlayerId ? ex.targetPlayerId : ex.senderId;
-                        strategy.RecordExchangeOutcome(other, ex.status == "ACCEPTED");
-                    }
-                }
-                if (s.phase == Protocol.Investment && !s.stockSegmentRevealing) {
-                    foreach (var rec in s.stockSegmentHistory ?? Array.Empty<StockSegmentRecord>())
-                        if (seenSegments.Add(s.turn + ":" + rec.segmentIndex))
-                            strategy.RecordSegmentOutcome(view, s, rec.segmentIndex);
-                }
-            }
             if (s.stockSystem && s.phase == Protocol.Investment)
             {
-                if (s.stockSegmentRevealing) return;
-                if (controller.Store.HasPending(StockRules.Position)) return;
-                string allocationKey = s.turn + ":" + s.stockSegmentIndex + ":" + s.developerRevision;
-                if (boardAllocationKey != allocationKey) {
-                    boardAllocationKey = allocationKey;
-                    boardAllocation = strategy.AllocateBoardTokens(view, s);
-                    foreach (var holding in view.portfolio.holdings.Where(h => !h.canBuy))
-                        boardAllocation[holding.companyId] = Math.Min(boardAllocation[holding.companyId], holding.shares);
+                if (controller.Store.HasPending(StockRules.Position) || view.portfolio.processedDay >= 30) return;
+                // [실험] 풀베팅: 크게 오를 것 같은 보유 기업이 보이면 레버리지를 건다(게임당 한 번).
+                if (!s.swapTurn && !controller.Store.HasPending(LeverageRules.Use) && strategy.LeverageTarget(view, s) is string lever)
+                { controller.UseLeverage(lever); since = now; return; }
+                // 저격!: 주식을 많이 들고 있는 상대가 보이면 쏜다(턴당 한 번).
+                if (!s.swapTurn && !controller.Store.HasPending(SnipeRules.Use) && strategy.SnipeTarget(view, s) is string snipeTarget)
+                { controller.UseSnipe(snipeTarget); since = now; return; }
+                // 반토막!: 이번 턴 수익률이 높은 상대를 20일차 이후에 노린다(턴당 한 번).
+                if (!s.swapTurn && !controller.Store.HasPending(HalveRules.Use) && strategy.HalveTarget(view, s) is string halveTarget)
+                { controller.UseHalve(halveTarget); since = now; return; }
+                // 뒤집기!: 주식을 많이 든 상대를 몰래 노린다(턴당 한 번).
+                if (!s.swapTurn && !controller.Store.HasPending(ReverseRules.Use) && strategy.ReverseTarget(view, s) is string reverseTarget)
+                { controller.UseReverse(reverseTarget); since = now; return; }
+                foreach (var id in strategy.RankStockCompanies(view, s))
+                {
+                    var holding = view.portfolio.holdings.FirstOrDefault(v => v.companyId == id);
+                    if (holding == null) continue;
+                    var supply = s.shareMarket.FirstOrDefault(c => c.companyId == id);
+                    var company = view.companies.FirstOrDefault(c => c.companyId == id);
+                    if (supply == null || company == null) continue;
+                    var days = InformationWindowRules.KnownDays(company);
+                    // [실험] 그리기 턴: 아는 날이 어떤 그림과 맞으면 그 그림대로 움직일 거라고 보고 나머지 날을 채운다(내 그림이면 결말까지).
+                    if (s.draw?.active == true && s.draw.winnerLabel != null)
+                    {
+                        var winner = s.draw.cards?.FirstOrDefault(c => c.label == s.draw.winnerLabel);
+                        string ownLabel = DrawRules.NullIfEmpty(view.drawOwnLabel);
+                        bool mineWon = ownLabel != null ? s.draw.winnerLabel == ownLabel : (view.drawing != null && winner != null && DrawRules.VisiblePart(view.drawing).SequenceEqual(winner.points));
+                        days = DrawRules.WithDrawing(days, id, mineWon ? view.drawing : null, winner == null ? null : new[] { winner }, s.draw.amplifyPercent);
+                    }
+                    int day = view.portfolio.processedDay;
+                    int? next = days.Skip(day + 1).FirstOrDefault(v => v.HasValue);
+                    int active = holding.activeShares;
+                    int maxLong = Math.Max(0, active) + view.portfolio.AvailableToBuy(supply);
+                    bool shortOnly = StockRules.CanShort(view.portfolio.augments, id);
+                    int maxShort = Math.Max(0, -active) + view.portfolio.AvailableToShort(supply);
+                    bool fallingExpected = next.HasValue && days[day].HasValue && next < days[day];
+                    int target = shortOnly
+                        ? (fallingExpected ? -maxShort : 0)
+                        : (fallingExpected ? 0 : maxLong);
+                    if (s.swapTurn)
+                    {
+                        // [실험] 교환 턴: 조종 중인 남의 계좌를 떨어뜨리는 게 목표. 하락 전용 계좌면 상승 예상 시 매도(-maxShort), 일반 계좌면 하락 예상 시 매수(maxLong).
+                        bool falling = next.HasValue ? next < days[day] : day >= 1 && days[day].HasValue && days[day - 1].HasValue && days[day] < days[day - 1];
+                        if (holding.companyId == "BANK") target = 0;
+                        else target = shortOnly ? (!falling ? -maxShort : 0) : (falling ? maxLong : 0);
+                    }
+                    if (active == target) continue;
+                    controller.SetStockPosition(id, target); break;
                 }
-                // Release excess tokens before moving them to another company.
-                var change = view.portfolio.holdings.Where(h => h.shares != boardAllocation[h.companyId])
-                    .OrderBy(h => boardAllocation[h.companyId] - h.shares).FirstOrDefault();
-                if (change != null) controller.SetStockPosition(change.companyId, boardAllocation[change.companyId]);
                 since = now; return;
-            }
-            if (s.stockSystem && s.phase == Protocol.Info) {
-                if (controller.Store.HasPending(StockRules.ShareInformation) || controller.Store.HasPending(StockRules.RespondExchange)
-                    || controller.Store.HasPending(StockRules.SendPlan)) return;
-                var incoming = (view.informationExchanges ?? Array.Empty<InformationExchange>())
-                    .FirstOrDefault(e => e.status == "PENDING" && e.targetPlayerId == controller.LocalPlayerId);
-                if (incoming != null) {
-                    controller.RespondInformationExchange(incoming.id, strategy.ShouldAcceptExchange(view, incoming));
-                    since = now; return;
-                }
-                if (controller.IsDoneForCurrentPhase) return;
-                bool hasOutgoingPending = (view.informationExchanges ?? Array.Empty<InformationExchange>())
-                    .Any(e => e.status == "PENDING" && e.senderId == controller.LocalPlayerId);
-                if (!hasOutgoingPending && exchangeAttempts < 3) {
-                    var req = strategy.ChooseExchangeRequest(view, s, triedExchangeTargets);
-                    if (req != null) {
-                        exchangeAttempts++;
-                        triedExchangeTargets.Add(req.TargetPlayerId);
-                        controller.ShareInformation(req.TargetPlayerId, req.OfferedCompanyId, req.OfferedStartDay, req.RequestedCompanyId, req.RequestedStartDay);
-                        since = now; return;
-                    }
-                    exchangeAttempts = 3;
-                }
-                if (rumorAttempts < 2) {
-                    var rumor = strategy.ChooseTradeIntent(view, s, sentRumorTargets);
-                    if (rumor != null) {
-                        rumorAttempts++;
-                        sentRumorTargets.Add(rumor.TargetPlayerId);
-                        controller.SendTradeIntent(rumor.TargetPlayerId, rumor.CompanyId, rumor.EntryDay, rumor.ExitDay);
-                        since = now; return;
-                    }
-                    rumorAttempts = 2;
-                }
-                bool anyPendingExchange = (view.informationExchanges ?? Array.Empty<InformationExchange>())
-                    .Any(e => e.status == "PENDING" && (e.senderId == controller.LocalPlayerId || e.targetPlayerId == controller.LocalPlayerId));
-                if (!anyPendingExchange && controller.CanFinishPhase()) controller.FinishPhase();
-                return;
             }
             switch (s.phase)
             {

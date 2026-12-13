@@ -21,12 +21,12 @@ namespace BlackWhale.Rules
         public int maxExitDay = 30;
         public int minimumCompanyReturnBps = -10000;
         public long minimumAssets = 0;
-        public long comebackGrant = 1000;
+        public long comebackGrant = 10000000;
 
         public const int FullWeightBps = 10000;
         public const int BundlesPerCompany = 6;
         public const int PublicBundlesPerCompany = 2;
-        public static readonly string[] CompanyIds = { "AUTO", "FOOD", "AI", "BIO" };
+        public static readonly string[] CompanyIds = { "AI", "SPACE", "FOOD", "BANK", "BIO", "AUTO" };
 
         public InvestmentRules Copy()
         {

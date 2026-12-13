@@ -1,0 +1,40 @@
+BlackWhale BGM Assets — License & Credits
+All tracks below are released under CC0 1.0 Universal (Public Domain Dedication).
+They may be freely used, modified, and distributed for any purpose without restriction.
+
+1. BGM_Prologue.mp3
+   - Title: Sirens in Darkness
+   - Author: cynicmusic
+   - License: CC0 1.0 (Public Domain)
+   - Source: https://opengameart.org/content/sirens-in-darkness
+   - Usage: Prologue / Storyline intro screen
+
+2. BGM_Lobby.ogg
+   - Title: Chills
+   - Author: Holizna (HoliznaCC0)
+   - License: CC0 1.0 (Public Domain)
+   - Source: https://opengameart.org/content/chills
+   - Usage: Room creation / Lobby waiting screen
+
+3. BGM_Info.mp3
+   - Title: Bossa Nova (8bit Bossa)
+   - Author: looneybits
+   - License: CC0 1.0 (Public Domain)
+   - Source: https://opengameart.org/content/bossa-nova
+   - Usage: In-game Information phase (정보 탐색)
+
+--- Market Reveal BGM Candidates (CC0 1.0 Public Domain) ---
+
+4. BGM_Market_1.mp3  [currently active default for Market Reveal]
+   - Title: Covert Operations
+   - Author: Gobusto
+   - License: CC0 1.0 (Public Domain)
+   - Source: https://opengameart.org/content/covert-operations
+   - Usage: Market Reveal Candidate 1 (rhythmic strings + beat, strategic competitive tension)
+
+5. BGM_Market_2.ogg
+   - Title: Covert Action
+   - Author: food_please
+   - License: CC0 1.0 (Public Domain)
+   - Source: https://opengameart.org/content/covert-action
+   - Usage: Market Reveal Candidate 2 (calm pulsing electronic stealth tension)

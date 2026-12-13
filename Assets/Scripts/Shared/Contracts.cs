@@ -1,11 +1,11 @@
-﻿using System;
+using System;
 
 namespace BlackWhale.Shared
 {
     public static class Protocol
     {
-        public const string Version = "prototype-v8-exchange";
-        public const string RulesVersion = "rules-v8-exchange-social-bots";
+        public const string Version = "prototype-v6-stock";
+        public const string RulesVersion = "rules-v7-classified-augment-rerolls";
         public const string Info = "INFO", Selection = "SELECTION", Investment = "INVESTMENT";
         public const string Reveal = "MARKET_REVEAL", Result = "RESULT", Lobby = "LOBBY", Ended = "ENDED";
         public const string AbilitySelection = "ABILITY_SELECTION", Auction = "AUCTION";
@@ -26,9 +26,6 @@ namespace BlackWhale.Shared
         public int startDay, endDay;
         public int informationDays = 1;
         public string itemId, targetPlayerId;
-        public string exchangeId, requestedCompanyId;
-        public int requestedStartDay;
-        public bool acceptExchange;
         public int historyTurn;
         public Investment[] investments;
         public bool ready;
@@ -39,6 +36,14 @@ namespace BlackWhale.Shared
         public ShareOrder[] shareOrders;
         public string augmentId;
         public LobbySettings lobbySettings;
+        /// <summary>[실험] 그리기 턴: 0~30일 그림(DrawRules.Scale 기준).</summary>
+        public int[] drawing;
+        /// <summary>[실험] 그리기 턴 투표: 고른 그림 이름(A~D).</summary>
+        public string drawLabel;
+        /// <summary>실시간 경쟁 채팅 및 퀵 리액션 문구(최대 40자).</summary>
+        public string chatText;
+        /// <summary>COMPLETE_PHASE가 완료하려는 대상 단계(단계 전환 경계 오인 방지).</summary>
+        public string phase;
     }
     [Serializable] public sealed class LobbySettings
     {
@@ -74,7 +79,6 @@ namespace BlackWhale.Shared
         public Investment[] investments;
         public string source;
         public string recordId;
-        public string exchangeId;
         public int paidCoins;
     }
     [Serializable] public sealed class CommandResult
@@ -96,8 +100,11 @@ namespace BlackWhale.Shared
         public bool isBot;
         public string botDifficulty, botPersonality;
         public string[] augments;
+        public PortfolioHolding[] augmentProgress;
+        public long realizedAugmentBonus;
     }
     [Serializable] public sealed class CompanySeat { public string companyId; public int remainingSeats; }
+    [Serializable] public sealed class LiveAssetRow { public string playerId; public long totalAssets, startingAssets; public int turnReturnBps; }
     [Serializable] public sealed class PublicState
     {
         public string schemaVersion = "1.0", roomId, phase, currentPlayerId = "";
@@ -117,19 +124,23 @@ namespace BlackWhale.Shared
         public PublicInformationChoice[] publicInformation;
         public bool stockSystem;
         public int totalTurns;
-        public int stockSegmentIndex;
-        public bool stockSegmentRevealing;
-        public StockSegmentRecord[] stockSegmentHistory;
         public string[] draftOrder;
         public CompanyShareState[] shareMarket;
-        public SegmentKnowledge[] segmentKnowledge;
+        // 현재 턴의 미실현 손익을 반영한 실시간 순위용 자산. 정보구매 코인은 포함하지 않는다.
+        public LiveAssetRow[] liveAssets;
         public LobbySettings lobbySettings;
-    }
-    [Serializable] public sealed class SegmentKnowledge
-    {
-        public string companyId;
-        public int startDay;
-        public string[] playerIds;
+        // [실험] 자산 교환 턴: swapControllerIds[i]가 swapAccountIds[i] 계좌를 조종한다.
+        public bool swapTurn;
+        public string[] swapControllerIds, swapAccountIds;
+        public int[] swapTurns;
+        public int swapBonusPercent;
+        /// <summary>[실험] 그리기 턴 상태. 그리기 턴이 아니면 active = false.</summary>
+        public DrawTurnState draw;
+        /// <summary>[실험] 풀베팅: 이번 턴에 레버리지를 건 사람 수/기업 목록, 강제 청산된 사람 수/기업 목록(누구인지는 숨김).</summary>
+        public int leverageCount, liquidationCount;
+        public string[] leverageCompanies, liquidatedCompanies;
+        /// <summary>저격!: 이번 턴에 일어난 저격(누가 누구를, 몇 주 강제 매도, 언제까지 매수 금지).</summary>
+        public SnipeEvent[] snipes;
     }
     [Serializable] public sealed class VisibleBundle
     {
@@ -147,8 +158,6 @@ namespace BlackWhale.Shared
     {
         public string recordId, source, companyId;
         public int startDay, paidCoins;
-        // Direction cards carry no absolute prices. Zero means this is a price window.
-        public int direction;
         public int[] dailyChangesBps;
         public int[] dailyOpenBps;
     }
@@ -173,16 +182,27 @@ namespace BlackWhale.Shared
         public AuctionState auction;
         public string[] inventory;
         public PortfolioState portfolio;
-        public TradeIntent[] receivedTradeIntents;
-        public InformationExchange[] informationExchanges;
+        /// <summary>[실험] 그리기 턴: 내가 그린(또는 자동으로 그려진) 그림 전체 0~30일. 나에게만 보낸다.</summary>
+        public int[] drawing;
+        /// <summary>[실험] 그리기 턴: 내가 투표한 그림(A~D), 안 했으면 null.</summary>
+        public string drawVote;
+        /// <summary>[실험] 그리기 턴: 내 그림이 배정된 카드 이름(A~D). 투표 시작 후 나에게만 보낸다.</summary>
+        public string drawOwnLabel;
     }
     [Serializable] public sealed class ReturnPoint { public int turn, returnBps; }
     [Serializable] public sealed class ScoreRow
     {
-        public int rank, turnReturnBps, cumulativeReturnBps;
+        public int rank, turnReturnBps, cumulativeReturnBps, bestTurnReturnBps;
+        public bool hasBestTurnReturn;
         public string playerId;
         public long totalAssets, cumulativeProfit;
+        public long turnBaseProfit, augmentBonus;
+        public int augmentBonusReturnBps;
         public ReturnPoint[] returnHistory;
+        // [실험] 교환 턴 정산: 내가 조종한 계좌와 그 계좌의 손익·수익률, 내가 받은 견제 보너스(가장 많이 떨어뜨린 사람만)
+        public string swapAccountId;
+        public long swapAccountProfit, swapBonus;
+        public int swapAccountReturnBps;
     }
     [Serializable] public sealed class Scoreboard
     {
@@ -235,6 +255,11 @@ namespace BlackWhale.Shared
     {
         public string playerId, reconnectToken;
     }
+    [Serializable] public sealed class ChatMessage
+    {
+        public string playerId, text;
+        public double serverSeconds;
+    }
     [Serializable] public sealed class ServerMessage
     {
         public string type, errorCode;
@@ -245,6 +270,7 @@ namespace BlackWhale.Shared
         public Scoreboard scoreboard;
         public RevealedCompany[] revealedMarket;
         public HistorySnapshot history;
+        public ChatMessage chat;
     }
     [Serializable] public sealed class ClientMessage
     {

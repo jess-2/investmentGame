@@ -14,6 +14,7 @@ namespace BlackWhale.UI.State
         public const string JoinRejected = "JOIN_REJECTED";
         public const string RoomEnded = "ROOM_ENDED";
         public const string Disconnected = "DISCONNECTED";
+        public const string ChatMessage = "CHAT_MESSAGE";
     }
 
     public static class CommandTypes
@@ -29,6 +30,7 @@ namespace BlackWhale.UI.State
         public const string SubmitInvestment = "SUBMIT_INVESTMENT";
         public const string SaveTradePlan = "SAVE_TRADE_PLAN";
         public const string SelectAbility = "SELECT_ABILITY", SubmitBid = "SUBMIT_BID";
+        public const string SendChat = "SEND_CHAT";
 
         /// <summary>GameRoom 규칙: 결과 type = 요청 type + "_RESULT".</summary>
         public static string ResultOf(string commandType) => commandType + "_RESULT";

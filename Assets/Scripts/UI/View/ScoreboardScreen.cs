@@ -16,7 +16,7 @@ namespace BlackWhale.UI.View
         private readonly RectTransform _root;
         private int _turnCount = 10;
         private bool _stockMode;
-        private bool IsSpecialTurn(int turn) => _stockMode ? turn == 1 || turn == 4 : ScoreboardModel.IsAuctionTurn(turn);
+        private bool IsSpecialTurn(int turn) => _stockMode ? BlackWhale.Shared.StockRules.IsAugmentTurn(turn) : ScoreboardModel.IsAuctionTurn(turn);
 
         public ScoreboardScreen(RectTransform root) => _root = root;
 
@@ -35,7 +35,7 @@ namespace BlackWhale.UI.View
 
         private void BuildLive(ScoreboardModel m)
         {
-            ScreenKit.Title(_root, "<b>전광판</b>   <size=15><color=#B39C74>" + m.Turn + "턴 / " + _turnCount + "턴</color></size>");
+            ScreenKit.Title(_root, "<b>" + (m.SwapTurn ? "전광판 · 교환 턴" : "전광판") + "</b>   <size=15><color=#B39C74>" + m.Turn + "턴 / " + _turnCount + "턴</color></size>");
             BuildTurnStrip(m.Turn, false);
 
             var left = UiKit.Rect(_root, "Ranking");
@@ -47,7 +47,7 @@ namespace BlackWhale.UI.View
             UiKit.Anchor(trend, 0.56f, 0.42f, 1, 1);
             trend.offsetMin = new Vector2(6, 4);
             trend.offsetMax = new Vector2(0, -46);
-            BuildTrend(trend, m, "턴 수익률 추이");
+            BuildTrend(trend, m, "누적 수익률 추이");
 
             var events = UiKit.Rect(_root, "Events");
             UiKit.Anchor(events, 0.56f, 0, 1, 0.42f);
@@ -102,10 +102,12 @@ namespace BlackWhale.UI.View
             UiKit.Stretch(frame);
 
             var head = ScreenKit.TopStrip(inner, "Head", 8, 22, 14, 14);
+            float colPlayerEnd = m.SwapTurn ? 0.36f : 0.42f;
+            float colAssetEnd = m.SwapTurn ? 0.56f : 0.62f;
             Column(head, "순위", 0.00f, 0.15f, TextAnchor.MiddleLeft, 12, Palette.SubText);
-            Column(head, "플레이어", 0.15f, 0.42f, TextAnchor.MiddleLeft, 12, Palette.SubText);
-            Column(head, "총자산", 0.42f, 0.62f, TextAnchor.MiddleRight, 12, Palette.SubText);
-            Column(head, "이번 턴", 0.62f, 0.80f, TextAnchor.MiddleRight, 12, Palette.SubText);
+            Column(head, "플레이어", 0.15f, colPlayerEnd, TextAnchor.MiddleLeft, 12, Palette.SubText);
+            Column(head, "총자산", colPlayerEnd, colAssetEnd, TextAnchor.MiddleRight, 12, Palette.SubText);
+            Column(head, m.SwapTurn ? "운용 · 변동" : "이번 턴", colAssetEnd, 0.80f, TextAnchor.MiddleRight, 12, Palette.SubText);
             Column(head, "누적", 0.80f, 1.00f, TextAnchor.MiddleRight, 12, Palette.SubText);
 
             const float rowTop = 36, rowStep = 68;
@@ -125,8 +127,8 @@ namespace BlackWhale.UI.View
                 UiKit.Stretch(cols, 6, 0, 6, 0);
 
                 // 순위 + 변화
-                string delta = p.RankDelta > 0 ? "<color=#FF4D4F>▲" + p.RankDelta + "</color>"
-                    : p.RankDelta < 0 ? "<color=#3D8BFF>▼" + (-p.RankDelta) + "</color>"
+                string delta = p.RankDelta > 0 ? "<color=#22C55E>▲" + p.RankDelta + "</color>"
+                    : p.RankDelta < 0 ? "<color=#EF4444>▼" + (-p.RankDelta) + "</color>"
                     : "<color=#B39C74>-</color>";
                 Column(cols, "<size=24><b>" + p.Rank + "</b></size>  <size=12>" + delta + "</size>", 0.00f, 0.15f, TextAnchor.MiddleLeft, 14, Palette.Text);
 
@@ -136,14 +138,32 @@ namespace BlackWhale.UI.View
                 band.rectTransform.offsetMin = new Vector2(-8, 0);
                 band.rectTransform.offsetMax = new Vector2(-4, 0);
 
-                Column(cols, "<b>" + p.Name + "</b>" + (p.IsMe ? "  <size=11><color=#A08A66>나</color></size>" : ""), 0.15f, 0.42f, TextAnchor.MiddleLeft, 16, Palette.Text);
+                string playerLabel = "<b>" + p.Name + "</b>" + (p.IsMe ? "  <size=11><color=#A08A66>나</color></size>" : "");
+                if (m.SwapTurn && p.SwapBonus > 0)
+                    playerLabel += "\n<size=10><color=#FFD84D>★ 견제왕 +" + DisplayFormat.Money(p.SwapBonus) + "</color></size>";
+                Column(cols, playerLabel, 0.15f, colPlayerEnd, TextAnchor.MiddleLeft, 15, Palette.Text);
                 Color resultColor = p.TurnReturnBps > 0 ? Palette.Good : p.TurnReturnBps < 0 ? Palette.Bad : Palette.Text;
                 if (p.TurnReturnBps != 0)
-                {
                     bg.color = new Color(resultColor.r, resultColor.g, resultColor.b, 0.08f);
+                var assets = Column(cols, DisplayFormat.Money(p.TotalAssets), colPlayerEnd, colAssetEnd, TextAnchor.MiddleRight, 16, resultColor);
+                Text turnReturn = null;
+                if (m.SwapTurn && !string.IsNullOrEmpty(p.SwapOperatorId))
+                {
+                    string opHex = ColorUtility.ToHtmlStringRGB(Palette.Player(p.SwapOperatorId));
+                    string opName = string.IsNullOrEmpty(p.SwapOperatorName) ? p.SwapOperatorId : p.SwapOperatorName;
+                    int opBps = p.SwapOperatedReturnBps;
+                    string deltaText = opBps < 0
+                        ? "<color=#EF4444><b>" + DisplayFormat.Percent(-opBps, false) + " 하락</b></color>"
+                        : opBps > 0
+                            ? "<color=#22C55E><b>" + DisplayFormat.Percent(opBps, false) + " 상승</b></color>"
+                            : "<color=#B39C74>0% 변동 없음</color>";
+                    Column(cols, "<size=12><color=#" + opHex + "><b>" + opName + "</b></color> 운용</size>\n<size=13>" + deltaText + "</size>",
+                        colAssetEnd, 0.80f, TextAnchor.MiddleRight, 13, Palette.Text);
                 }
-                var assets = Column(cols, DisplayFormat.Money(p.TotalAssets), 0.42f, 0.62f, TextAnchor.MiddleRight, 16, resultColor);
-                var turnReturn = Column(cols, ScreenKit.Signed(p.TurnReturnBps), 0.62f, 0.80f, TextAnchor.MiddleRight, 16, resultColor);
+                else
+                {
+                    turnReturn = Column(cols, ScreenKit.Signed(p.TurnReturnBps), colAssetEnd, 0.80f, TextAnchor.MiddleRight, 16, resultColor);
+                }
                 Column(cols, ScreenKit.Signed(p.CumulativeReturnBps) + "\n<size=11><color=#B39C74>" + DisplayFormat.SignedMoney(p.CumulativeProfit) + "</color></size>",
                     0.80f, 1.00f, TextAnchor.MiddleRight, 16, Palette.Text);
 
@@ -161,8 +181,11 @@ namespace BlackWhale.UI.View
                 }
                 if (p.PrevTotalAssets.HasValue)
                     UiAnim.Count(assets, p.PrevTotalAssets.Value, p.TotalAssets, v => DisplayFormat.Money(v), UiAnim.CountSeconds, delay);
-                UiAnim.Count(turnReturn, 0, p.TurnReturnBps, v => ScreenKit.Signed((int)v), UiAnim.CountSeconds, delay);
-                if (p.TurnReturnBps != 0) UiAnim.Pulse(turnReturn.rectTransform, delay + UiAnim.CountSeconds, 1.08f);
+                if (turnReturn != null)
+                {
+                    UiAnim.Count(turnReturn, 0, p.TurnReturnBps, v => ScreenKit.Signed((int)v), UiAnim.CountSeconds, delay);
+                    if (p.TurnReturnBps != 0) UiAnim.Pulse(turnReturn.rectTransform, delay + UiAnim.CountSeconds, 1.08f);
+                }
             }
             foreach (var r in movedUp) r.SetAsLastSibling(); // 올라오는 줄이 위에 보이게
 
@@ -293,7 +316,8 @@ namespace BlackWhale.UI.View
             {
                 var p = ranked[i];
                 bool winner = string.IsNullOrEmpty(m.WinnerId) ? p.Rank == 1 : p.Id == m.WinnerId;
-                float height = winner ? 1f : Mathf.Max(0.62f, 0.9f - 0.1f * i);
+                // 단상 높이 차이는 살리되, 아래 순위 칸도 글자가 들어갈 만큼은 남긴다(4위 글자 넘침 방지).
+                float height = winner ? 1f : Mathf.Max(0.74f, 0.9f - 0.06f * i);
                 var col = UiKit.Rect(podium, "Place_" + p.Id);
                 UiKit.Anchor(col, i / (float)n, 0, (i + 1) / (float)n, height, 6, 0);
                 col.offsetMin = new Vector2(6, 0);
@@ -318,6 +342,9 @@ namespace BlackWhale.UI.View
                     "<size=12><color=#B39C74>최고 단일 턴</color></size>  " + best,
                     14, Palette.Text, TextAnchor.UpperCenter);
                 UiKit.Stretch(text.rectTransform, 8, 16, 8, 8);
+                text.rectTransform.pivot = new Vector2(0.5f, 1f); // 줄일 때 위쪽 가운데 기준
+                text.rectTransform.offsetMin = new Vector2(8, 8); text.rectTransform.offsetMax = new Vector2(-8, -16);
+                text.gameObject.AddComponent<FitTextToRect>(); // 칸보다 글이 길면 칸 안에 들어오게 통째로 줄인다
 
                 // 4위부터 차례로 올라오고 우승자는 마지막에 크게 강조
                 float delay = (ranked.Count - 1 - i) * 0.3f + (winner ? 0.25f : 0f);
@@ -329,12 +356,39 @@ namespace BlackWhale.UI.View
             UiKit.Anchor(trend, 0, 0, 1, 0.42f);
             trend.offsetMin = new Vector2(0, 22);
             trend.offsetMax = new Vector2(0, -8);
-            BuildTrend(trend, m, _turnCount + "턴 동안의 턴 수익률");
+            BuildTrend(trend, m, _turnCount + "턴 동안의 누적 수익률");
 
             var note = UiKit.Label(_root, string.IsNullOrEmpty(m.FinalNote)
                     ? "동점이면 최종 자산 → 남은 코인 → 최고 단일 턴 수익률 → 시작 추첨 순서로 순위를 정합니다(판정은 서버)."
                     : m.FinalNote, 11, Palette.SubText, TextAnchor.LowerLeft);
             UiKit.Stretch(note.rectTransform, 4, 0, 4, 2);
+        }
+    }
+
+    /// <summary>
+    /// 글자 크기가 섞인(리치 텍스트) 라벨이 칸보다 길 때, 라벨 전체를 같은 비율로 줄여 칸 밖으로 삐져나오지 않게 한다.
+    /// 위쪽 가운데를 기준으로 줄어들고, 칸이 충분하면 원래 크기(1배) 그대로 둔다.
+    /// </summary>
+    [RequireComponent(typeof(Text))]
+    internal sealed class FitTextToRect : MonoBehaviour
+    {
+        private Text _text;
+        private RectTransform _rt;
+        private float _lastW = -1, _lastH = -1;
+        private string _lastText;
+
+        private void Awake() { _text = GetComponent<Text>(); _rt = (RectTransform)transform; }
+
+        private void LateUpdate()
+        {
+            var r = _rt.rect;
+            if (r.width <= 0 || r.height <= 0) return;
+            if (Mathf.Approximately(r.width, _lastW) && Mathf.Approximately(r.height, _lastH) && _lastText == _text.text) return;
+            _lastW = r.width; _lastH = r.height; _lastText = _text.text;
+            _rt.localScale = Vector3.one;
+            float need = _text.preferredHeight;
+            float s = need > r.height ? Mathf.Max(0.5f, r.height / need) : 1f;
+            _rt.localScale = new Vector3(s, s, 1f);
         }
     }
 }

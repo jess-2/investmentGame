@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="620" viewBox="0 0 900 620">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="42%">
+      <stop offset="0" stop-color="#263c62"/>
+      <stop offset=".55" stop-color="#111a2d"/>
+      <stop offset="1" stop-color="#080b13"/>
+    </radialGradient>
+    <radialGradient id="blueAura">
+      <stop offset="0" stop-color="#70dfff" stop-opacity=".95"/>
+      <stop offset=".42" stop-color="#167cff" stop-opacity=".7"/>
+      <stop offset="1" stop-color="#1450ff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="frame" x2="0" y2="1">
+      <stop stop-color="#fff1a6"/>
+      <stop offset=".3" stop-color="#d59d38"/>
+      <stop offset="1" stop-color="#5e351c"/>
+    </linearGradient>
+    <linearGradient id="flame" x2="0" y2="1">
+      <stop stop-color="#fff8b0"/>
+      <stop offset=".28" stop-color="#ffd43b"/>
+      <stop offset=".72" stop-color="#ff721f"/>
+      <stop offset="1" stop-color="#ed2d1c"/>
+    </linearGradient>
+    <filter id="glow" x="-80%" y="-80%" width="260%" height="260%">
+      <feGaussianBlur stdDeviation="18" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="smallGlow" x="-100%" y="-100%" width="300%" height="300%">
+      <feGaussianBlur stdDeviation="4" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+
+  <rect width="900" height="620" rx="28" fill="url(#bg)"/>
+  <path d="M36 92H864M36 528H864" stroke="#5c789b" stroke-opacity=".25"/>
+  <text x="450" y="56" fill="#e9edf8" font-family="Arial, sans-serif" font-size="24" text-anchor="middle" letter-spacing="3">RANK UP EFFECT — OPTION 1</text>
+  <text x="450" y="588" fill="#9daac2" font-family="Arial, sans-serif" font-size="17" text-anchor="middle">Blue aura + warm fire rim + rising embers + short border flash</text>
+
+  <!-- blue aura behind portrait -->
+  <circle cx="450" cy="322" r="190" fill="url(#blueAura)" opacity=".9" filter="url(#glow)"/>
+  <circle cx="450" cy="322" r="150" fill="none" stroke="#62d9ff" stroke-width="5" opacity=".8" filter="url(#smallGlow)"/>
+  <circle cx="450" cy="322" r="164" fill="none" stroke="#1d73ff" stroke-width="17" opacity=".5"/>
+
+  <!-- outer flames -->
+  <g fill="url(#flame)" stroke="#ffb52f" stroke-width="2" filter="url(#smallGlow)">
+    <path d="M330 421 C296 395 306 359 335 340 C318 305 345 279 364 260 C358 298 376 309 386 328 C395 292 419 264 444 238 C430 284 457 299 463 333 C479 301 500 279 519 249 C514 293 544 315 540 353 C567 329 588 324 603 300 C613 355 600 392 571 420 L570 438 L332 438 Z"/>
+    <path d="M339 430 C311 417 288 391 290 363 C268 382 264 408 281 438 L310 456 L345 449 Z"/>
+    <path d="M561 438 C590 414 618 378 612 344 C639 362 651 396 631 436 L598 457 L559 449 Z"/>
+  </g>
+  <path d="M357 423 C344 388 372 368 386 350 C385 388 406 397 418 418 C424 384 448 368 459 337 C468 377 495 383 504 417 C519 391 531 374 536 350 C553 384 550 409 538 432 Z" fill="#fff1a1" opacity=".95"/>
+
+  <!-- portrait badge -->
+  <path d="M450 156 L590 238 L590 406 L450 488 L310 406 L310 238 Z" fill="#0d2932" stroke="url(#frame)" stroke-width="14"/>
+  <path d="M450 175 L571 246 L571 395 L450 466 L329 395 L329 246 Z" fill="#173e44" stroke="#ffe690" stroke-width="3"/>
+  <!-- generic portrait -->
+  <path d="M373 390 C376 340 392 315 413 298 C402 282 405 248 423 230 C449 205 489 216 503 245 C509 258 509 279 497 298 C526 318 538 347 540 390 Z" fill="#202936" stroke="#c6d4dd" stroke-width="4"/>
+  <path d="M417 291 C425 306 450 313 473 299 C482 293 490 283 495 271 C496 301 483 328 455 330 C428 329 415 313 417 291Z" fill="#6d3e2d"/>
+  <path d="M424 248 C439 224 482 223 499 250 C488 242 472 243 459 252 C445 261 433 262 424 248Z" fill="#141922"/>
+  <path d="M402 370 C422 352 478 352 505 370 L528 408 L372 408 Z" fill="#276aa2"/>
+  <circle cx="439" cy="272" r="4" fill="#f4f7ff"/><circle cx="479" cy="272" r="4" fill="#f4f7ff"/>
+  <path d="M438 296 Q453 305 469 296" fill="none" stroke="#f3b9a4" stroke-width="3"/>
+  <text x="450" y="520" fill="#ffffff" font-family="Arial, sans-serif" font-size="30" font-weight="bold" text-anchor="middle">RANK UP</text>
+
+  <!-- rising embers -->
+  <g fill="#ffd85a" filter="url(#smallGlow)">
+    <circle cx="295" cy="330" r="5"/><circle cx="610" cy="308" r="4"/><circle cx="326" cy="254" r="4"/><circle cx="575" cy="232" r="5"/>
+    <circle cx="367" cy="180" r="3"/><circle cx="536" cy="173" r="3"/><circle cx="276" cy="285" r="3"/><circle cx="630" cy="270" r="3"/>
+  </g>
+  <g fill="#ff7c2e">
+    <circle cx="304" cy="224" r="3"/><circle cx="596" cy="193" r="3"/><circle cx="346" cy="147" r="2"/><circle cx="559" cy="137" r="2"/>
+  </g>
+  <g stroke="#fff09b" stroke-width="3" stroke-linecap="round" opacity=".85">
+    <path d="M290 180l-6-18"/><path d="M612 214l7-17"/><path d="M338 211l-4-12"/><path d="M566 280l5-14"/>
+  </g>
+</svg>

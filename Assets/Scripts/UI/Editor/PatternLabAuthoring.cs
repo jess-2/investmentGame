@@ -19,41 +19,33 @@ namespace BlackWhale.UI.EditorTools
         [SerializeField] private List<int> connectedPoints = new List<int>();
         [SerializeField] private List<int> pointAdditionOrder = new List<int>();
         [SerializeField] private int authorCompany;
+        [SerializeField] private int probabilityGroup; // 0: 위험형(AI,BIO,SPACE), 1: 안정형(FOOD,AUTO,BANK)
+        [SerializeField] private int modifySubTab; // 0: 변동폭·생성규칙, 1: 패턴 확률 조정(기본·사용자·HIDDEN), 2: 패턴 수정·추가
         private int dragPoint = -1;
-        private Vector2 authorScroll, libraryScroll;
+        private Vector2 rulesScroll, probScroll, authorScroll, libraryScroll;
         private string authorMessage = "";
-        [SerializeField] private bool showVolatility = true;
         private string volatilityMessage = "";
+        private string probabilityMessage = "";
         private int previewCandleCount;
-        [SerializeField] private bool showCombination;
-        [SerializeField] private bool showComparison;
-        [SerializeField] private int comparisonMode = 2, comparisonColumns = 2;
+
+        // Retained for deterministic comparison helpers and existing tests.
+        [SerializeField] private int comparisonMode = 2;
         [SerializeField] private int comparisonSeedCount = 6, comparisonSeedStep = 1;
         private bool ComparisonSeedRangeValid => (long)seed + (Mathf.Clamp(comparisonSeedCount, 2, 24) - 1) * (long)Mathf.Clamp(comparisonSeedStep, 1, 1000000) <= int.MaxValue;
-        private Vector2 comparisonScroll;
-        private int comparisonSelected = -1;
         [SerializeField] private int combinationPattern, combinationHidden;
-        private static readonly string[] HiddenNames = { "자동 (기업 규칙)", "UpDown", "DownUp", "Decline", "Lightning", "Crash", "없음" };
         private static readonly HiddenPatternKind?[] HiddenChoices = { null, HiddenPatternKind.UpDown, HiddenPatternKind.DownUp,
             HiddenPatternKind.Decline, HiddenPatternKind.Lightning, HiddenPatternKind.Crash, HiddenPatternKind.None };
         private static readonly int[] StableHiddenIndices = { 0, 1, 2 };
         private static readonly int[] VolatileHiddenIndices = { 0, 3, 4, 5 };
-
-        private int[] CompanyHiddenIndices => InvestmentRules.CompanyIds[authorCompany] == "FOOD" || InvestmentRules.CompanyIds[authorCompany] == "AUTO"
+        private static readonly int[] BankHiddenIndices = { 0, 6 };
+        private int[] CompanyHiddenIndices => InvestmentRules.CompanyIds[authorCompany] == "BANK" ? BankHiddenIndices
+            : InvestmentRules.CompanyIds[authorCompany] == "FOOD" || InvestmentRules.CompanyIds[authorCompany] == "AUTO"
                 ? StableHiddenIndices : VolatileHiddenIndices;
         private void NormalizeHiddenSelection()
         {
             if (Array.IndexOf(CompanyHiddenIndices, combinationHidden) < 0) combinationHidden = 0;
         }
-        private void DrawHiddenChoice(float width)
-        {
-            NormalizeHiddenSelection();
-            var indices = CompanyHiddenIndices;
-            int selected = EditorGUILayout.Popup(Array.IndexOf(indices, combinationHidden),
-                Array.ConvertAll(indices, i => HiddenNames[i]), GUILayout.Width(width));
-            combinationHidden = indices[selected];
-        }
-        private string probabilityMessage = "";
+
         private int CanvasDays => Math.Max(30, draft.startDay + draft.TotalDays);
         private int DrawingDay(Vector2 point) => Mathf.RoundToInt(point.x * CanvasDays);
         private Vector2 SnapDrawingPoint(Vector2 point)
@@ -61,8 +53,11 @@ namespace BlackWhale.UI.EditorTools
 
         private void LoadAuthoringLibrary()
         {
-            authorCompany = Mathf.Clamp(authorCompany, 0, InvestmentRules.CompanyIds.Length - 1);
             authoringLibrary = StockPatternLibraryResource.Load();
+            if (authoringLibrary.volatility == null) authoringLibrary.volatility = new StockVolatilitySettings();
+            if (authoringLibrary.baseSettings == null) authoringLibrary.baseSettings = new BasePatternSettings();
+            authoringLibrary.baseSettings.EnsureRuleDefaults();
+            ClearHiddenPinned();
             if (draft.vertices.Count >= 2 && connectedPoints.Count == drawingPoints.Count) RestoreDrawing();
             Undo.undoRedoPerformed -= AuthoringUndo;
             Undo.undoRedoPerformed += AuthoringUndo;
@@ -70,50 +65,512 @@ namespace BlackWhale.UI.EditorTools
         private void OnDisable() { Undo.undoRedoPerformed -= AuthoringUndo; }
         private void AuthoringUndo() { dragPoint = -1; Repaint(); }
 
-        private void DrawVolatilitySettings()
+        private void DrawPatternModifyTab()
         {
-            showVolatility = EditorGUILayout.Foldout(showVolatility, "기업별 통상 하루 변동폭 · 기본 패턴 급등락 설정", true);
-            if (!showVolatility) return;
-            Undo.RecordObject(this, "기업별 하루 변동 한도 편집");
             if (authoringLibrary.volatility == null) authoringLibrary.volatility = new StockVolatilitySettings();
             if (authoringLibrary.baseSettings == null) authoringLibrary.baseSettings = new BasePatternSettings();
-            string[] companies = { "AI", "FOOD", "AUTO", "BIO" };
-            float oldLabelWidth = EditorGUIUtility.labelWidth;
-            EditorGUIUtility.labelWidth = 92;
-            EditorGUI.BeginChangeCheck();
-            try
+            authoringLibrary.baseSettings.EnsureRuleDefaults();
+
+            modifySubTab = Mathf.Clamp(modifySubTab, 0, 2);
+            modifySubTab = GUILayout.Toolbar(modifySubTab,
+                new[] { "변동폭 · 생성 규칙", "패턴 확률 조정 (기본 · 사용자 · HIDDEN)", "패턴 수정 · 추가" },
+                GUILayout.Height(28));
+
+            switch (modifySubTab)
             {
-                for (int row = 0; row < 2; row++)
-                    using (new EditorGUILayout.HorizontalScope())
-                        for (int column = 0; column < 2; column++)
-                        {
-                            string company = companies[row * 2 + column];
-                            float value = EditorGUILayout.FloatField(company + " ± (%)", authoringLibrary.volatility.DailyLimitBps(company) / 100f);
-                            if (!float.IsNaN(value) && !float.IsInfinity(value))
-                                authoringLibrary.volatility.SetDailyLimitBps(company, Mathf.RoundToInt(Mathf.Clamp(value, .01f, 100) * 100));
-                        }
+                case 0: DrawVolatilityAndRuleSettings(); break;
+                case 1: DrawPatternProbabilityTab(); break;
+                default: DrawAuthoringEditor(); break;
             }
-            finally { EditorGUIUtility.labelWidth = oldLabelWidth; }
-            double multiplier = EditorGUILayout.DoubleField("급등락 배율 (기업 변동폭 ×)", authoringLibrary.baseSettings.surgeMultiplier);
-            if (!double.IsNaN(multiplier) && !double.IsInfinity(multiplier))
-                authoringLibrary.baseSettings.surgeMultiplier = Math.Max(1, Math.Min(10, multiplier));
-            if (EditorGUI.EndChangeCheck())
-            { Rebuild(); Repaint(); volatilityMessage = "변경한 한도로 미리보기 중입니다. 저장하면 새 게임부터 적용됩니다."; GUIUtility.ExitGUI(); }
+        }
+
+        private static int ClampedIntRow(string label, int value, int min, int max, string suffix = "")
+        {
             using (new EditorGUILayout.HorizontalScope())
             {
-                EditorGUILayout.LabelField("기본 패턴 급등락: 설정 배율 · hidden: FOOD/AUTO 1.5배, AI/BIO 2배 · 전조 0.1배 · 저장 후 새 게임 적용", EditorStyles.miniLabel);
-                if (GUILayout.Button("변동폭·배율 저장", GUILayout.Width(125)))
+                int next = EditorGUILayout.IntField(label, value);
+                if (!string.IsNullOrEmpty(suffix)) GUILayout.Label(suffix, EditorStyles.miniLabel, GUILayout.Width(80));
+                return Mathf.Clamp(next, min, max);
+            }
+        }
+
+        private static void ClampedRangeRow(string label, ref int minVal, ref int maxVal, int absMin, int absMax, string unit)
+        {
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                GUILayout.Label(label, GUILayout.Width(210));
+                int nextMin = Mathf.Clamp(EditorGUILayout.IntField(minVal, GUILayout.Width(55)), absMin, absMax);
+                GUILayout.Label("~", GUILayout.Width(14));
+                int nextMax = Mathf.Clamp(EditorGUILayout.IntField(maxVal, GUILayout.Width(55)), nextMin, absMax);
+                GUILayout.Label($"{unit}  (허용 {absMin}~{absMax}{unit})", EditorStyles.miniLabel);
+                minVal = nextMin;
+                maxVal = nextMax;
+            }
+        }
+
+        private static void ClampedBpsRangeRow(string label, ref int minBps, ref int maxBps, float absMinPct, float absMaxPct)
+        {
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                GUILayout.Label(label, GUILayout.Width(210));
+                float nextMin = EditorGUILayout.FloatField(minBps / 100f, GUILayout.Width(55));
+                GUILayout.Label("~", GUILayout.Width(14));
+                float nextMax = EditorGUILayout.FloatField(maxBps / 100f, GUILayout.Width(55));
+                GUILayout.Label($"%p  (허용 {absMinPct:0.##}~{absMaxPct:0.##}%p)", EditorStyles.miniLabel);
+                if (!float.IsNaN(nextMin) && !float.IsInfinity(nextMin))
+                    minBps = Mathf.RoundToInt(Mathf.Clamp(nextMin, absMinPct, absMaxPct) * 100f);
+                if (!float.IsNaN(nextMax) && !float.IsInfinity(nextMax))
+                    maxBps = Mathf.RoundToInt(Mathf.Clamp(nextMax, minBps / 100f, absMaxPct) * 100f);
+            }
+        }
+
+        private void DrawVolatilityAndRuleSettings()
+        {
+            Undo.RecordObject(this, "변동폭 및 패턴 생성 규칙 편집");
+            var vol = authoringLibrary.volatility;
+            var cfg = authoringLibrary.baseSettings;
+            cfg.EnsureRuleDefaults();
+
+            rulesScroll = EditorGUILayout.BeginScrollView(rulesScroll);
+            EditorGUI.BeginChangeCheck();
+
+            // 1) 기업별 1일 변동폭 (%p)
+            using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+            {
+                EditorGUILayout.LabelField("1. 기업별 1일 변동폭 (%p)", cardTitle);
+                EditorGUILayout.LabelField("각 기업의 통상 1일 최대 변동폭을 %p 단위로 조정합니다(100 bps = 1%p). 실제 게임과 미리보기에 동일하게 적용됩니다.", EditorStyles.wordWrappedMiniLabel);
+                string[] companies = UiRules.CompanyIds;
+                float oldLabelWidth = EditorGUIUtility.labelWidth;
+                EditorGUIUtility.labelWidth = 105;
+                try
                 {
-                    volatilityMessage = WriteLibrary() ? "변동 한도 저장 완료 · 새 게임부터 적용됩니다." : authorMessage;
+                    for (int row = 0; row < 2; row++)
+                        using (new EditorGUILayout.HorizontalScope())
+                            for (int column = 0; column < 3; column++)
+                            {
+                                string company = companies[row * 3 + column];
+                                float value = EditorGUILayout.FloatField(company + " ± (%p)", vol.DailyLimitBps(company) / 100f);
+                                if (!float.IsNaN(value) && !float.IsInfinity(value))
+                                    vol.SetDailyLimitBps(company, Mathf.RoundToInt(Mathf.Clamp(value, .01f, 100) * 100));
+                            }
+                }
+                finally { EditorGUIUtility.labelWidth = oldLabelWidth; }
+
+                EditorGUILayout.Space(4);
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    double surge = EditorGUILayout.DoubleField("기본 급등락 배율 (×)", cfg.surgeMultiplier);
+                    if (!double.IsNaN(surge) && !double.IsInfinity(surge)) cfg.surgeMultiplier = Math.Max(1, Math.Min(10, surge));
+                    double quiet = EditorGUILayout.DoubleField("전조·평온 배율 (×)", cfg.quietMultiplier);
+                    if (!double.IsNaN(quiet) && !double.IsInfinity(quiet)) cfg.quietMultiplier = Math.Max(0.01, Math.Min(1, quiet));
+                }
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    double stableMul = EditorGUILayout.DoubleField("안정형 HIDDEN 배율 (FOOD/AUTO ×)", cfg.stableHiddenMultiplier);
+                    if (!double.IsNaN(stableMul) && !double.IsInfinity(stableMul)) cfg.stableHiddenMultiplier = Math.Max(0.5, Math.Min(10, stableMul));
+                    double volMul = EditorGUILayout.DoubleField("변동형 HIDDEN 배율 (AI/BIO/SPACE ×)", cfg.volatileHiddenMultiplier);
+                    if (!double.IsNaN(volMul) && !double.IsInfinity(volMul)) cfg.volatileHiddenMultiplier = Math.Max(0.5, Math.Min(10, volMul));
+                }
+            }
+
+            EditorGUILayout.Space(4);
+
+            // 2) 기본 패턴 시스템 생성 규칙
+            using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+            {
+                EditorGUILayout.LabelField("2. 기본 패턴 시작일 · 구간 길이 · 구간 내 길이 규칙", cardTitle);
+                EditorGUILayout.LabelField("시스템이 기본 패턴(M / W / 박스권 / FLAG)을 배치할 때 사용하는 시작일, 전체 구간 길이, 세부 구간 길이를 조정합니다.", EditorStyles.wordWrappedMiniLabel);
+                ClampedRangeRow("기본 패턴 시작일 범위", ref cfg.baseStartMinDay, ref cfg.baseStartMaxDay, 0, 25, "일");
+                ClampedRangeRow("기본 패턴 전체 구간 길이", ref cfg.baseDurationMin, ref cfg.baseDurationMax, 4, 30, "일");
+                EditorGUILayout.Space(4);
+                EditorGUILayout.LabelField("유형별 구간 내 길이", EditorStyles.boldLabel);
+                ClampedRangeRow("M / W · 각 구간 길이 (4구간)", ref cfg.mwMinSegmentDays, ref cfg.mwMaxSegmentDays, 1, 20, "일");
+                ClampedRangeRow("박스권 · 꼭짓점 개수", ref cfg.rectMinVertices, ref cfg.rectMaxVertices, 3, 20, "개");
+                cfg.rectMinSegmentDays = ClampedIntRow("박스권 · 구간 내 최소 길이", cfg.rectMinSegmentDays, 1, 10, "일");
+                ClampedRangeRow("박스권 · 끝부분 반전 급등락 일수", ref cfg.rectMinReversalDays, ref cfg.rectMaxReversalDays, 0, 5, "일");
+                ClampedRangeRow("FLAG · 깃발(횡보대) 개수", ref cfg.flagMinCount, ref cfg.flagMaxCount, 1, 5, "개");
+                ClampedRangeRow("FLAG · 횡보 구간 내 길이", ref cfg.flagMinPlateauDays, ref cfg.flagMaxPlateauDays, 1, 20, "일");
+                ClampedRangeRow("FLAG · 급등락 구간 내 길이", ref cfg.flagMinSurgeDays, ref cfg.flagMaxSurgeDays, 1, 10, "일");
+            }
+
+            EditorGUILayout.Space(4);
+
+            // 3) HIDDEN 패턴 시스템 생성 규칙
+            using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+            {
+                EditorGUILayout.LabelField("3. HIDDEN 패턴 시작일 · 구간 길이 · 구간 내 길이 규칙", cardTitle);
+                EditorGUILayout.LabelField("HIDDEN 이벤트가 시작되는 날짜, 전체 HIDDEN 길이, 전조 길이 및 유형별 이벤트 길이를 조정합니다.", EditorStyles.wordWrappedMiniLabel);
+                cfg.hiddenStartDay = ClampedIntRow("HIDDEN 시작일", cfg.hiddenStartDay, 15, 30, "일 (15~30)");
+                int maxHiddenLen = 31 - cfg.hiddenStartDay;
+                cfg.hiddenLength = ClampedIntRow("HIDDEN 구간 길이", cfg.hiddenLength, 1, maxHiddenLen, $"일 → {cfg.hiddenStartDay}~{cfg.HiddenEndDay}일");
+                int maxPrelude = Math.Min(10, cfg.hiddenStartDay - 1);
+                cfg.hiddenPreludeDays = ClampedIntRow("전조(Prelude) 길이 (Lightning/Crash)", cfg.hiddenPreludeDays, 0, maxPrelude,
+                    cfg.hiddenPreludeDays > 0 ? $"일 → {cfg.hiddenStartDay - cfg.hiddenPreludeDays}~{cfg.hiddenStartDay - 1}일" : "없음");
+                ClampedRangeRow("Lightning · 급등 구간 내 길이", ref cfg.lightningMinDays, ref cfg.lightningMaxDays, 1, cfg.hiddenLength, "일");
+                ClampedRangeRow("Crash · 급락 구간 내 길이", ref cfg.crashMinDays, ref cfg.crashMaxDays, 1, cfg.hiddenLength, "일");
+                int maxSplit = Math.Max(1, cfg.hiddenLength - 1);
+                ClampedRangeRow("UpDown/DownUp · 전환점(1차 구간 길이)", ref cfg.stableSplitMinDays, ref cfg.stableSplitMaxDays, 1, maxSplit, "일");
+            }
+
+            EditorGUILayout.Space(4);
+
+            // 4) BANK 전용 2종 패턴 규칙 (횡보 + 우상향 / 횡보 + 우하향)
+            using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+            {
+                EditorGUILayout.LabelField("4. BANK 전용 2종 패턴 규칙 (횡보 + 우상향 / 횡보 + 우하향)", cardTitle);
+                EditorGUILayout.LabelField("BANK는 기존 4종 패턴 대신 초반 잔파동 횡보 후 완만한 우상향 또는 우하향으로 진행합니다. 전체 공개를 유지하는 대신 누적 변동폭을 작게 유지합니다.", EditorStyles.wordWrappedMiniLabel);
+                ClampedRangeRow("횡보 → 추세 전환일 범위", ref cfg.bankTurnMinDay, ref cfg.bankTurnMaxDay, 1, 29, "일");
+                ClampedBpsRangeRow("횡보 구간 잔파동 범위", ref cfg.bankFlatWaveMinBps, ref cfg.bankFlatWaveMaxBps, 0.01f, 5f);
+                ClampedBpsRangeRow("추세 구간 누적 변동폭", ref cfg.bankTrendMinTotalBps, ref cfg.bankTrendMaxTotalBps, 1f, 60f);
+            }
+
+            EditorGUILayout.Space(4);
+
+            // 5) 안정형(FOOD · AUTO) 상승 패턴·구간 강화 규칙
+            using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+            {
+                EditorGUILayout.LabelField("5. 안정형(FOOD · AUTO) 내부 상승 방향 확률", cardTitle);
+                EditorGUILayout.LabelField("FOOD · AUTO의 박스권 방향(상승/수평/하강), 끝단 반전, FLAG 상승 시작, DownUp 초반 전환(1~2일) 우대 확률을 조정합니다.", EditorStyles.wordWrappedMiniLabel);
+                float rectUp = EditorGUILayout.Slider("박스권 · 상승 방향 (%)", (float)cfg.stableRectUpPercent, 0f, 100f);
+                cfg.stableRectUpPercent = Math.Round(rectUp, 2);
+                float maxFlat = (float)Math.Max(0, 100 - cfg.stableRectUpPercent);
+                float rectFlat = EditorGUILayout.Slider("박스권 · 수평 방향 (%)", Mathf.Min((float)cfg.stableRectFlatPercent, maxFlat), 0f, maxFlat);
+                cfg.stableRectFlatPercent = Math.Round(rectFlat, 2);
+                double rectDown = Math.Round(Math.Max(0, 100 - cfg.stableRectUpPercent - cfg.stableRectFlatPercent), 2);
+                EditorGUILayout.LabelField($"박스권 · 하강 방향 (자동): {rectDown:0.##}%", EditorStyles.miniLabel);
+                cfg.stableRectUpReversalPercent = Math.Round(EditorGUILayout.Slider("박스권 · 상승 끝 급락 반전 (%)", (float)cfg.stableRectUpReversalPercent, 0f, 100f), 2);
+                cfg.stableRectDownReversalPercent = Math.Round(EditorGUILayout.Slider("박스권 · 하강 끝 급등 반전 (%)", (float)cfg.stableRectDownReversalPercent, 0f, 100f), 2);
+                cfg.stableFlagUpStartPercent = Math.Round(EditorGUILayout.Slider("FLAG · 상승 시작 확률 (%)", (float)cfg.stableFlagUpStartPercent, 0f, 100f), 2);
+                cfg.stableDownUpEarlySplitPercent = Math.Round(EditorGUILayout.Slider("DownUp · 1~2일 초반 전환 우대 (%)", (float)cfg.stableDownUpEarlySplitPercent, 0f, 100f), 2);
+            }
+
+            if (EditorGUI.EndChangeCheck())
+            {
+                volatilityMessage = "변경한 변동폭·규칙이 미리보기에 반영되었습니다. '저장'을 눌러야 새 게임부터 적용됩니다.";
+                Repaint();
+            }
+
+            EditorGUILayout.EndScrollView();
+
+            using (new EditorGUILayout.HorizontalScope(EditorStyles.helpBox))
+            {
+                if (GUILayout.Button("변동폭 기본값 복원", GUILayout.Height(30)))
+                {
+                    Undo.RecordObject(this, "변동폭 기본값 복원");
+                    authoringLibrary.volatility = new StockVolatilitySettings();
+                    volatilityMessage = "기업별 1일 변동폭을 기본값으로 복원했습니다. 저장하면 적용됩니다.";
+                    Repaint();
+                }
+                if (GUILayout.Button("생성 규칙 기본값 복원", GUILayout.Height(30)))
+                {
+                    Undo.RecordObject(this, "생성 규칙 기본값 복원");
+                    authoringLibrary.baseSettings.ResetRulesToDefault();
+                    volatilityMessage = "기본/HIDDEN 생성 규칙을 기본값으로 복원했습니다. 저장하면 적용됩니다.";
+                    Repaint();
+                }
+                if (GUILayout.Button("변동폭 · 규칙 저장", GUILayout.Height(30)))
+                {
+                    volatilityMessage = WriteLibrary() ? "변동폭·규칙 저장 완료 · 새 게임부터 적용됩니다." : authorMessage;
                     Repaint(); GUIUtility.ExitGUI();
                 }
             }
-            if (!string.IsNullOrEmpty(volatilityMessage)) EditorGUILayout.LabelField(volatilityMessage, EditorStyles.miniLabel);
+            if (!string.IsNullOrEmpty(volatilityMessage))
+                EditorGUILayout.LabelField(volatilityMessage, EditorStyles.miniLabel);
+        }
+
+        private void DrawPatternProbabilityTab()
+        {
+            probabilityGroup = Mathf.Clamp(probabilityGroup, 0, 1);
+            bool riskyGroup = probabilityGroup == 0;
+            string[] groupCompanies = riskyGroup ? RiskyGroupCompanies : StableGroupCompanies;
+            string groupTitle = riskyGroup ? "위험형 (AI · BIO · SPACE)" : "안정형 (FOOD · AUTO · BANK)";
+
+            using (new EditorGUILayout.HorizontalScope(EditorStyles.helpBox))
+            {
+                GUILayout.Label("기업 묶음", EditorStyles.boldLabel, GUILayout.Width(64));
+                int nextGroup = GUILayout.Toolbar(probabilityGroup,
+                    new[] { "위험형 (AI · BIO · SPACE)", "안정형 (FOOD · AUTO · BANK)" }, GUILayout.Height(24));
+                if (nextGroup != probabilityGroup)
+                {
+                    probabilityGroup = nextGroup;
+                    riskyGroup = probabilityGroup == 0;
+                    groupCompanies = riskyGroup ? RiskyGroupCompanies : StableGroupCompanies;
+                    groupTitle = riskyGroup ? "위험형 (AI · BIO · SPACE)" : "안정형 (FOOD · AUTO · BANK)";
+                    probabilityMessage = "";
+                }
+                if (GUILayout.Button("이 묶음 기본·사용자 균등 복원", GUILayout.Width(185), GUILayout.Height(24)))
+                {
+                    Undo.RecordObject(this, "묶음 패턴 확률 균등 복원");
+                    foreach (var p in authoringLibrary.patterns)
+                    {
+                        if (p.isBasePattern) p.SetGroupProbability(riskyGroup, false, 0);
+                        else if (Array.IndexOf(groupCompanies, p.companyId) >= 0) { p.useCustomProbability = false; p.probabilityPercent = 0; }
+                    }
+                    probabilityMessage = groupTitle + "의 기본·사용자 지정 확률을 균등 분배로 복원했습니다. 저장하면 적용됩니다.";
+                    Repaint();
+                }
+            }
+
+            EditorGUILayout.HelpBox(
+                $"{groupTitle} 묶음의 기본 패턴, 사용자 패턴, HIDDEN 패턴 확률을 각각 별도로 조정합니다. "
+                + "기본 패턴은 선택한 묶음(위험형 / 안정형)마다 서로 다른 확률을 가질 수 있으며, '확률 지정'을 꺼둔 패턴들이 나머지(100% − 지정 합계)를 균등 분배합니다.",
+                MessageType.Info);
+
+            probScroll = EditorGUILayout.BeginScrollView(probScroll);
+            DrawGroupPatternProbabilities(riskyGroup, groupCompanies, groupTitle);
+            if (!riskyGroup)
+            {
+                EditorGUILayout.Space(8);
+                DrawBankProbabilitySection();
+            }
+            EditorGUILayout.Space(8);
+            DrawGroupHiddenProbabilitySection(riskyGroup);
+            EditorGUILayout.EndScrollView();
+
+            using (new EditorGUILayout.HorizontalScope(EditorStyles.helpBox))
+            {
+                string repCompany = groupCompanies[0];
+                var available = authoringLibrary.AvailablePatterns(repCompany);
+                double specifiedSum = 0;
+                int autoCount = 0;
+                foreach (var p in available)
+                {
+                    if (!p.isBasePattern) continue;
+                    if (p.HasCustomProbabilityFor(repCompany)) specifiedSum += p.CustomProbabilityFor(repCompany);
+                    else autoCount++;
+                }
+                EditorGUILayout.LabelField($"{groupTitle} 기본 지정 합계: {specifiedSum:0.##}% · 자동 분배 기본 패턴: {autoCount}개", EditorStyles.boldLabel);
+                if (GUILayout.Button("패턴 · HIDDEN 확률 저장", GUILayout.Width(185), GUILayout.Height(30)))
+                {
+                    probabilityMessage = WriteLibrary() ? "패턴 및 HIDDEN 확률 저장 완료 · 새 게임부터 적용됩니다." : authorMessage;
+                    Repaint(); GUIUtility.ExitGUI();
+                }
+            }
+            if (!string.IsNullOrEmpty(probabilityMessage))
+                EditorGUILayout.LabelField(probabilityMessage, EditorStyles.wordWrappedMiniLabel);
+        }
+
+        private void DrawGroupPatternProbabilities(bool riskyGroup, string[] groupCompanies, string groupTitle)
+        {
+            string repCompany = groupCompanies[0];
+            var repAvailable = authoringLibrary.AvailablePatterns(repCompany);
+            double[] repProbabilities;
+            string probError = null;
+            try
+            {
+                repProbabilities = authoringLibrary.Probabilities(repCompany);
+                foreach (string c in groupCompanies) authoringLibrary.Probabilities(c);
+            }
+            catch (Exception ex) { repProbabilities = new double[repAvailable.Count]; probError = ex.Message; }
+
+            int baseCount = authoringLibrary.BasePatternCount(repCompany);
+            string baseSectionLabel = riskyGroup
+                ? $"기본 패턴 확률 · {groupTitle} ({baseCount}개)"
+                : $"기본 패턴 확률 · FOOD · AUTO ({baseCount}개 · BANK는 아래 전용 2종 사용)";
+            EditorGUILayout.LabelField(baseSectionLabel, cardTitle);
+            foreach (var pattern in authoringLibrary.patterns)
+            {
+                if (!pattern.isBasePattern) continue;
+                int index = repAvailable.IndexOf(pattern);
+                double effective = index >= 0 && index < repProbabilities.Length ? repProbabilities[index] : 0;
+                using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+                {
+                    using (new EditorGUILayout.HorizontalScope())
+                    {
+                        string label = pattern.name + "  ·  " + (index >= 0 ? effective.ToString("0.##") + "%" : "후보 제외");
+                        if (GUILayout.Button(label, GUILayout.Height(26)))
+                        {
+                            pointAdditionOrder.Clear();
+                            draft = pattern.Copy();
+                            RestoreDrawing();
+                            authorMessage = "저장된 패턴을 불러왔습니다.";
+                            modifySubTab = 2;
+                            Repaint(); GUIUtility.ExitGUI();
+                        }
+                        bool nextEnabled = GUILayout.Toggle(pattern.enabled, "활성", GUILayout.Width(48));
+                        if (nextEnabled != pattern.enabled)
+                        {
+                            Undo.RecordObject(this, "패턴 활성 전환");
+                            pattern.enabled = nextEnabled;
+                            probabilityMessage = "미리보기 중 · 저장하면 적용됩니다.";
+                            Repaint(); GUIUtility.ExitGUI();
+                        }
+                    }
+                    if (index < 0)
+                    {
+                        EditorGUILayout.LabelField("후보 제외 (비활성 또는 30일 초과)", EditorStyles.miniLabel);
+                        continue;
+                    }
+                    bool hasSpecified = pattern.HasCustomProbabilityFor(repCompany);
+                    using (new EditorGUILayout.HorizontalScope())
+                    {
+                        bool specified = EditorGUILayout.ToggleLeft("확률 지정", hasSpecified, GUILayout.Width(82));
+                        if (specified != hasSpecified)
+                        {
+                            Undo.RecordObject(this, "묶음 기본 패턴 확률 지정 전환");
+                            pattern.SetGroupProbability(riskyGroup, specified, Math.Round(effective, 2));
+                            probabilityMessage = "미리보기 중 · 저장하면 적용됩니다.";
+                            Repaint(); GUIUtility.ExitGUI();
+                        }
+                        if (specified)
+                        {
+                            double maxAllowed = 100;
+                            foreach (string c in groupCompanies)
+                            {
+                                double other = 0;
+                                foreach (var candidate in authoringLibrary.AvailablePatterns(c))
+                                    if (candidate != pattern && candidate.HasCustomProbabilityFor(c))
+                                        other += candidate.CustomProbabilityFor(c);
+                                maxAllowed = Math.Min(maxAllowed, Math.Max(0, 100 - other));
+                            }
+                            double currentVal = pattern.CustomProbabilityFor(repCompany);
+                            double value = EditorGUILayout.Slider((float)currentVal, 0, (float)maxAllowed);
+                            if (!double.IsNaN(value) && !double.IsInfinity(value))
+                            {
+                                value = Math.Round(Math.Max(0, Math.Min(maxAllowed, value)), 2);
+                                if (Math.Abs(value - currentVal) > 0.0001)
+                                {
+                                    Undo.RecordObject(this, "묶음 기본 패턴 확률 변경");
+                                    pattern.SetGroupProbability(riskyGroup, true, value);
+                                    probabilityMessage = "미리보기 중 · 저장하면 적용됩니다.";
+                                    Repaint(); GUIUtility.ExitGUI();
+                                }
+                            }
+                            GUILayout.Label("%", GUILayout.Width(16));
+                        }
+                        else
+                        {
+                            GUILayout.Label("자동 분배 " + effective.ToString("0.##") + "%", EditorStyles.miniLabel);
+                        }
+                    }
+                }
+            }
+
+            EditorGUILayout.Space();
+            EditorGUILayout.LabelField($"사용자 패턴 확률 · {groupTitle}", cardTitle);
+            bool anyUser = false;
+            foreach (var pattern in authoringLibrary.patterns)
+            {
+                if (pattern.isBasePattern || Array.IndexOf(groupCompanies, pattern.companyId) < 0) continue;
+                anyUser = true;
+                string c = pattern.companyId;
+                var cAvailable = authoringLibrary.AvailablePatterns(c);
+                double[] cProbs;
+                try { cProbs = authoringLibrary.Probabilities(c); }
+                catch { cProbs = new double[cAvailable.Count]; }
+                int index = cAvailable.IndexOf(pattern);
+                double effective = index >= 0 && index < cProbs.Length ? cProbs[index] : 0;
+                using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+                {
+                    using (new EditorGUILayout.HorizontalScope())
+                    {
+                        string label = $"[{c}] {pattern.name}  ·  " + (index >= 0 ? effective.ToString("0.##") + "%" : "후보 제외");
+                        if (GUILayout.Button(label, GUILayout.Height(26)))
+                        {
+                            SelectAuthorCompany(Array.IndexOf(InvestmentRules.CompanyIds, c));
+                            pointAdditionOrder.Clear();
+                            draft = pattern.Copy();
+                            RestoreDrawing();
+                            authorMessage = "저장된 패턴을 불러왔습니다.";
+                            modifySubTab = 2;
+                            Repaint(); GUIUtility.ExitGUI();
+                        }
+                        bool nextEnabled = GUILayout.Toggle(pattern.enabled, "활성", GUILayout.Width(48));
+                        if (nextEnabled != pattern.enabled)
+                        {
+                            Undo.RecordObject(this, "사용자 패턴 활성 전환");
+                            pattern.enabled = nextEnabled;
+                            probabilityMessage = "미리보기 중 · 저장하면 적용됩니다.";
+                            Repaint(); GUIUtility.ExitGUI();
+                        }
+                    }
+                    if (index < 0)
+                    {
+                        EditorGUILayout.LabelField("후보 제외 (비활성 또는 30일 초과)", EditorStyles.miniLabel);
+                        continue;
+                    }
+                    using (new EditorGUILayout.HorizontalScope())
+                    {
+                        bool specified = EditorGUILayout.ToggleLeft("확률 지정", pattern.useCustomProbability, GUILayout.Width(82));
+                        if (specified != pattern.useCustomProbability)
+                        {
+                            Undo.RecordObject(this, "사용자 패턴 확률 지정 전환");
+                            pattern.useCustomProbability = specified;
+                            if (specified) pattern.probabilityPercent = Math.Round(effective, 2);
+                            probabilityMessage = "미리보기 중 · 저장하면 적용됩니다.";
+                            Repaint(); GUIUtility.ExitGUI();
+                        }
+                        if (specified)
+                        {
+                            double other = 0;
+                            foreach (var candidate in cAvailable)
+                                if (candidate != pattern && candidate.HasCustomProbabilityFor(c))
+                                    other += candidate.CustomProbabilityFor(c);
+                            double maxAllowed = Math.Max(0, 100 - other);
+                            double value = EditorGUILayout.Slider((float)pattern.probabilityPercent, 0, (float)maxAllowed);
+                            if (!double.IsNaN(value) && !double.IsInfinity(value))
+                            {
+                                value = Math.Round(Math.Max(0, Math.Min(maxAllowed, value)), 2);
+                                if (Math.Abs(value - pattern.probabilityPercent) > 0.0001)
+                                {
+                                    Undo.RecordObject(this, "사용자 패턴 확률 변경");
+                                    pattern.probabilityPercent = value;
+                                    probabilityMessage = "미리보기 중 · 저장하면 적용됩니다.";
+                                    Repaint(); GUIUtility.ExitGUI();
+                                }
+                            }
+                            GUILayout.Label("%", GUILayout.Width(16));
+                        }
+                        else
+                        {
+                            GUILayout.Label("자동 분배 " + effective.ToString("0.##") + "%", EditorStyles.miniLabel);
+                        }
+                    }
+                }
+            }
+            if (!anyUser)
+                EditorGUILayout.LabelField("이 묶음에 저장된 사용자 패턴 없음", EditorStyles.miniLabel);
+            if (!string.IsNullOrEmpty(probError))
+                EditorGUILayout.HelpBox(probError, MessageType.Warning);
+        }
+
+        private void DrawBankProbabilitySection()
+        {
+            if (authoringLibrary.baseSettings == null) authoringLibrary.baseSettings = new BasePatternSettings();
+            authoringLibrary.baseSettings.EnsureRuleDefaults();
+            var cfg = authoringLibrary.baseSettings;
+            using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+            {
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    EditorGUILayout.LabelField($"BANK 전용 2종 패턴 확률 (전환 {cfg.bankTurnMinDay}~{cfg.bankTurnMaxDay}일 · 누적 {cfg.bankTrendMinTotalBps / 100f:0.##}~{cfg.bankTrendMaxTotalBps / 100f:0.##}%p)", cardTitle);
+                    if (GUILayout.Button("BANK 기본값 복원 (60/40)", GUILayout.Width(175)))
+                    {
+                        Undo.RecordObject(this, "BANK 확률 복원");
+                        cfg.bankUptrendPercent = 60;
+                        probabilityMessage = "BANK 우상향/우하향 확률을 기본값(60% / 40%)으로 복원했습니다. 저장하면 적용됩니다.";
+                        Repaint();
+                    }
+                }
+                EditorGUILayout.LabelField("BANK는 기존 4종 패턴 대신 '횡보 + 우상향'과 '횡보 + 우하향' 2가지 패턴으로만 생성됩니다(최대 10주 · 모든 증강 적용).", EditorStyles.wordWrappedMiniLabel);
+                EditorGUI.BeginChangeCheck();
+                float up = EditorGUILayout.Slider("횡보 + 우상향 (%)", (float)cfg.bankUptrendPercent, 0, 100);
+                if (EditorGUI.EndChangeCheck())
+                {
+                    Undo.RecordObject(this, "BANK 우상향 확률 변경");
+                    cfg.bankUptrendPercent = Math.Round(up, 2);
+                    probabilityMessage = "미리보기 중 · 저장하면 새 게임부터 적용됩니다.";
+                    Repaint();
+                }
+                double down = Math.Round(100 - cfg.bankUptrendPercent, 2);
+                EditorGUILayout.LabelField($"횡보 + 우하향 (%): {down:0.##}%  (자동 맞춤)", EditorStyles.miniLabel);
+            }
         }
 
         private void NewDrawing(int preset = -1)
         {
             string company = InvestmentRules.CompanyIds[authorCompany];
+            modifySubTab = 2;
             pointAdditionOrder.Clear();
             draft = preset < 0 ? new CustomStockPattern { companyId = company } : CustomStockPattern.Preset(company, preset);
             draft.isBasePattern = preset >= 0;
@@ -144,66 +601,105 @@ namespace BlackWhale.UI.EditorTools
             menu.ShowAsContext();
         }
 
-        private void DrawPatternProbabilities()
+        private void DrawPatternProbabilities(bool allowOpenInEditor = false)
         {
             string company = InvestmentRules.CompanyIds[authorCompany];
             var available = authoringLibrary.AvailablePatterns(company);
-            var probabilities = authoringLibrary.Probabilities(company);
+            double[] probabilities;
+            string probError = null;
+            try { probabilities = authoringLibrary.Probabilities(company); }
+            catch (Exception ex) { probabilities = new double[available.Count]; probError = ex.Message; }
+
             int baseCount = authoringLibrary.BasePatternCount(company);
-            EditorGUILayout.LabelField("기본 패턴 (" + baseCount + "개)", EditorStyles.boldLabel);
-            EditorGUILayout.LabelField("모든 기업이 공유하는 등록 패턴", EditorStyles.miniLabel);
-            DrawSavedPatternGroup(true, company, available, probabilities);
-            EditorGUILayout.LabelField(baseCount > 0 ? "각 기본 확률 = (100 − 사용자 확률 합계) ÷ " + baseCount : "등록된 기본 패턴 없음", EditorStyles.wordWrappedMiniLabel);
+            EditorGUILayout.LabelField("기본 패턴 (" + baseCount + "개 · 모든 기업 공유)", cardTitle);
+            DrawSavedPatternGroup(true, company, available, probabilities, allowOpenInEditor);
             EditorGUILayout.Space();
-            EditorGUILayout.LabelField("사용자 패턴", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField($"사용자 패턴 ({company} 전용)", cardTitle);
             if (!authoringLibrary.patterns.Exists(p => p.companyId == company && !p.isBasePattern))
                 EditorGUILayout.LabelField("저장된 사용자 패턴 없음", EditorStyles.miniLabel);
-            DrawSavedPatternGroup(false, company, available, probabilities);
-            EditorGUILayout.LabelField("사용자 확률을 지정하면 나머지는 기본 패턴과 ‘자동’ 사용자 패턴에 균등 배분합니다.", EditorStyles.wordWrappedMiniLabel);
-            if (GUILayout.Button("기업별 확률 저장"))
-            {
-                probabilityMessage = WriteLibrary() ? "확률 저장 완료 · 새 게임부터 적용됩니다." : authorMessage;
-                Repaint(); GUIUtility.ExitGUI();
-            }
-            if (!string.IsNullOrEmpty(probabilityMessage)) EditorGUILayout.LabelField(probabilityMessage, EditorStyles.wordWrappedMiniLabel);
+            DrawSavedPatternGroup(false, company, available, probabilities, allowOpenInEditor);
+            if (!string.IsNullOrEmpty(probError))
+                EditorGUILayout.HelpBox(probError, MessageType.Warning);
         }
 
-        private void DrawSavedPatternGroup(bool basic, string company, List<CustomStockPattern> available, double[] probabilities)
+        private void DrawSavedPatternGroup(bool basic, string company, List<CustomStockPattern> available, double[] probabilities, bool allowOpenInEditor)
         {
             foreach (var pattern in authoringLibrary.patterns)
             {
                 if (pattern.isBasePattern != basic || (!basic && pattern.companyId != company)) continue;
                 int index = available.IndexOf(pattern);
-                double effective = index >= 0 ? probabilities[index] : 0;
-                if (GUILayout.Button(pattern.name + " · " + effective.ToString("0.##") + "%", GUILayout.Height(28)))
-                { pointAdditionOrder.Clear(); draft = pattern.Copy(); RestoreDrawing(); authorMessage = "저장된 패턴을 불러왔습니다."; Repaint(); GUIUtility.ExitGUI(); }
-                if (index < 0)
-                { EditorGUILayout.LabelField("후보 제외 (비활성 또는 30일 초과)", EditorStyles.miniLabel); continue; }
-                if (basic) continue;
-                using (new EditorGUILayout.HorizontalScope())
+                double effective = index >= 0 && index < probabilities.Length ? probabilities[index] : 0;
+                using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
                 {
-                    bool specified = EditorGUILayout.ToggleLeft("확률 지정", pattern.useCustomProbability, GUILayout.Width(85));
-                    if (specified != pattern.useCustomProbability)
+                    using (new EditorGUILayout.HorizontalScope())
                     {
-                        pattern.useCustomProbability = specified;
-                        if (specified) pattern.probabilityPercent = effective;
-                        Repaint(); GUIUtility.ExitGUI();
-                    }
-                    if (specified)
-                    {
-                        double other = 0;
-                        foreach (var candidate in available)
-                            if (candidate != pattern && !candidate.isBasePattern && candidate.useCustomProbability) other += candidate.probabilityPercent;
-                        double value = EditorGUILayout.DoubleField(pattern.probabilityPercent);
-                        if (!double.IsNaN(value) && !double.IsInfinity(value))
+                        string label = pattern.name + "  ·  " + (index >= 0 ? effective.ToString("0.##") + "%" : "후보 제외");
+                        if (GUILayout.Button(label, GUILayout.Height(26)))
                         {
-                            value = Math.Max(0, Math.Min(Math.Max(0, 100 - other), value));
-                            if (value != pattern.probabilityPercent)
-                            { pattern.probabilityPercent = value; Repaint(); GUIUtility.ExitGUI(); }
+                            pointAdditionOrder.Clear();
+                            draft = pattern.Copy();
+                            RestoreDrawing();
+                            authorMessage = "저장된 패턴을 불러왔습니다.";
+                            if (allowOpenInEditor) modifySubTab = 2;
+                            Repaint(); GUIUtility.ExitGUI();
                         }
-                        GUILayout.Label("%", GUILayout.Width(16));
+                        if (allowOpenInEditor)
+                        {
+                            bool nextEnabled = GUILayout.Toggle(pattern.enabled, "활성", GUILayout.Width(48));
+                            if (nextEnabled != pattern.enabled)
+                            {
+                                Undo.RecordObject(this, "패턴 활성 전환");
+                                pattern.enabled = nextEnabled;
+                                probabilityMessage = "미리보기 중 · 저장하면 적용됩니다.";
+                                Repaint(); GUIUtility.ExitGUI();
+                            }
+                        }
                     }
-                    else GUILayout.Label("자동 " + effective.ToString("0.##") + "%", EditorStyles.miniLabel);
+                    if (index < 0)
+                    {
+                        EditorGUILayout.LabelField("후보 제외 (비활성 또는 30일 초과)", EditorStyles.miniLabel);
+                        continue;
+                    }
+                    bool riskyGroup = CustomStockPattern.IsRiskyCompany(company);
+                    bool hasSpecified = pattern.HasCustomProbabilityFor(company);
+                    using (new EditorGUILayout.HorizontalScope())
+                    {
+                        bool specified = EditorGUILayout.ToggleLeft("확률 지정", hasSpecified, GUILayout.Width(82));
+                        if (specified != hasSpecified)
+                        {
+                            Undo.RecordObject(this, "패턴 확률 지정 전환");
+                            pattern.SetGroupProbability(riskyGroup, specified, Math.Round(effective, 2));
+                            probabilityMessage = "미리보기 중 · 저장하면 적용됩니다.";
+                            Repaint(); GUIUtility.ExitGUI();
+                        }
+                        if (specified)
+                        {
+                            double other = 0;
+                            foreach (var candidate in available)
+                                if (candidate != pattern && candidate.HasCustomProbabilityFor(company)) other += candidate.CustomProbabilityFor(company);
+                            double maxAllowed = Math.Max(0, 100 - other);
+                            double currentVal = pattern.CustomProbabilityFor(company);
+                            double value = allowOpenInEditor
+                                ? EditorGUILayout.Slider((float)currentVal, 0, (float)maxAllowed)
+                                : EditorGUILayout.DoubleField(currentVal);
+                            if (!double.IsNaN(value) && !double.IsInfinity(value))
+                            {
+                                value = Math.Round(Math.Max(0, Math.Min(maxAllowed, value)), 2);
+                                if (Math.Abs(value - currentVal) > 0.0001)
+                                {
+                                    Undo.RecordObject(this, "패턴 확률 변경");
+                                    pattern.SetGroupProbability(riskyGroup, true, value);
+                                    probabilityMessage = "미리보기 중 · 저장하면 적용됩니다.";
+                                    Repaint(); GUIUtility.ExitGUI();
+                                }
+                            }
+                            GUILayout.Label("%", GUILayout.Width(16));
+                        }
+                        else
+                        {
+                            GUILayout.Label("자동 분배 " + effective.ToString("0.##") + "%", EditorStyles.miniLabel);
+                        }
+                    }
                 }
             }
         }
@@ -273,35 +769,39 @@ namespace BlackWhale.UI.EditorTools
                     drawingPoints[i] = new Vector2(drawingPoints[i].x * axisDays / CanvasDays, drawingPoints[i].y);
         }
 
-        private void DrawAuthoring()
+        private void DrawAuthoringEditor()
         {
             Undo.RecordObject(this, "주가 패턴 편집");
-            using (new EditorGUILayout.HorizontalScope())
+            using (new EditorGUILayout.HorizontalScope(EditorStyles.helpBox))
             {
-                int company = EditorGUILayout.Popup("기업", authorCompany, InvestmentRules.CompanyIds, GUILayout.Width(270));
-                if (company != authorCompany) { SelectAuthorCompany(company); Repaint(); GUIUtility.ExitGUI(); }
+                int displayIndex = Array.IndexOf(UiRules.CompanyIds, InvestmentRules.CompanyIds[authorCompany]);
+                int chosen = EditorGUILayout.Popup("기업", displayIndex, UiRules.CompanyIds, GUILayout.Width(270));
+                if (chosen != displayIndex)
+                {
+                    SelectAuthorCompany(Array.IndexOf(InvestmentRules.CompanyIds, UiRules.CompanyIds[chosen]));
+                    Repaint(); GUIUtility.ExitGUI();
+                }
                 GUILayout.FlexibleSpace();
             }
-            int authorTab = GUILayout.Toolbar(showComparison ? 2 : showCombination ? 0 : 1,
-                new[] { "기본 패턴 + hidden 조합 실험", "직접 그리기 · 저장", "패턴·시드 비교" });
-            showComparison = authorTab == 2;
-            showCombination = authorTab == 0;
-            if (showComparison) { DrawPatternComparison(); return; }
-            if (showCombination) { DrawCombinationPreview(); return; }
-            EditorGUILayout.HelpBox("1칸 = 1일. 빈 곳을 왼쪽 클릭하면 날짜 순서로 점을 추가·연결합니다. 구간 사이를 클릭하면 기존 선분이 새 점을 거치도록 나뉩니다. 기존 점은 드래그로 이동합니다. 기업을 바꿔도 그림은 유지됩니다. 기본 패턴은 모든 기업에, 사용자 패턴은 선택 기업에 반영됩니다.", MessageType.Info);
+            EditorGUILayout.HelpBox("왼쪽 목록에서 기존 패턴을 클릭해 수정하거나 새 패턴을 추가하세요. 1칸 = 1일 · 빈 곳 클릭: 점 추가·연결 · 점 드래그: 이동 · 기본 패턴은 모든 기업에, 사용자 패턴은 선택 기업에만 적용됩니다.", MessageType.Info);
             using (new EditorGUILayout.HorizontalScope())
             {
-                using (new EditorGUILayout.VerticalScope(GUILayout.Width(220)))
+                using (new EditorGUILayout.VerticalScope(GUILayout.Width(250)))
                 {
-                    EditorGUILayout.LabelField("추가하기", EditorStyles.boldLabel);
+                    EditorGUILayout.LabelField("패턴 추가", EditorStyles.boldLabel);
                     if (GUILayout.Button("빈 그래프 · 사용자 패턴 추가", GUILayout.Height(30)))
                     { NewDrawing(); Repaint(); GUIUtility.ExitGUI(); }
-                    if (GUILayout.Button("기본 패턴 추가", GUILayout.Height(28))) ShowBasePatternMenu();
+                    if (GUILayout.Button("기본 패턴 추가 (M/W/FLAG/박스권)", GUILayout.Height(28))) ShowBasePatternMenu();
                     EditorGUILayout.Space();
                     libraryScroll = EditorGUILayout.BeginScrollView(libraryScroll);
-                    DrawPatternProbabilities();
+                    DrawPatternProbabilities(allowOpenInEditor: false);
                     EditorGUILayout.EndScrollView();
-                    EditorGUILayout.LabelField("기본 패턴은 모든 기업이 공유합니다. 사용자 패턴은 선택 기업에만 저장됩니다. 새 게임부터 적용됩니다.", EditorStyles.wordWrappedMiniLabel);
+                    if (GUILayout.Button("확률 변경 저장", GUILayout.Height(26)))
+                    {
+                        probabilityMessage = WriteLibrary() ? "확률 저장 완료 · 새 게임부터 적용됩니다." : authorMessage;
+                        Repaint(); GUIUtility.ExitGUI();
+                    }
+                    if (!string.IsNullOrEmpty(probabilityMessage)) EditorGUILayout.LabelField(probabilityMessage, EditorStyles.wordWrappedMiniLabel);
                 }
                 using (new EditorGUILayout.VerticalScope())
                 {
@@ -316,12 +816,15 @@ namespace BlackWhale.UI.EditorTools
                             new[] { "직접 그린 모양 유지", "M", "W", "박스권", "FLAG" });
                         if (draft.baseShape != BasePatternShape.Authored)
                         {
-                            seed = EditorGUILayout.IntField("미리보기 시드", seed);
-                            if (GUILayout.Button("새 시드로 변형 미리보기")) seed = RandomMarketGenerator.NewSeed();
-                            EditorGUILayout.HelpBox("날짜와 길이는 시스템이 생성합니다(최소 10일). M/W는 아래 첫 5점의 높이를 사용하며, 박스권/FLAG는 규칙으로 구성합니다. 전조가 있으면 기본 패턴은 21일까지 끝납니다.", MessageType.Info);
+                            using (new EditorGUILayout.HorizontalScope())
+                            {
+                                seed = EditorGUILayout.IntField("미리보기 시드", seed);
+                                if (GUILayout.Button("새 시드로 변형 미리보기", GUILayout.Width(160))) seed = RandomMarketGenerator.NewSeed();
+                            }
+                            EditorGUILayout.HelpBox("시작일·구간 길이·구간 내 길이는 '변동폭 · 생성 규칙' 탭의 설정을 따릅니다. M/W는 아래 첫 5점의 높이를 사용합니다.", MessageType.Info);
                         }
                     }
-                    Rect canvas = GUILayoutUtility.GetRect(200, 280, GUILayout.ExpandWidth(true));
+                    Rect canvas = GUILayoutUtility.GetRect(200, 270, GUILayout.ExpandWidth(true));
                     DrawAuthorCanvas(canvas);
                     using (new EditorGUILayout.HorizontalScope())
                     {
@@ -364,6 +867,7 @@ namespace BlackWhale.UI.EditorTools
             }
         }
 
+        // Pure helper methods kept for programmatic/test verification without cluttering the 2-tab UI.
         private StockPatternSample GenerateCombinationPreview(CustomStockPattern pattern, HiddenPatternKind? hidden)
             => GenerateSeedPreview(pattern, hidden, seed);
 
@@ -374,38 +878,6 @@ namespace BlackWhale.UI.EditorTools
             var sample = new StockPatternSample { Seed = previewSeed, Turn = turn, CompanyId = company };
             sample.DailyChangesBps = authoringLibrary.GenerateSelected(pattern, previewSeed, turn, company, sample, hiddenOverride: hidden);
             return sample;
-        }
-
-        private void DrawCombinationPreview()
-        {
-            var patterns = authoringLibrary.patterns.FindAll(p => p.isBasePattern && BaseStockPatternGenerator.Shape(p) != BasePatternShape.Authored);
-            if (patterns.Count == 0)
-            {
-                EditorGUILayout.HelpBox("기본 패턴을 추가하면 hidden 구간과 조합해 볼 수 있습니다.", MessageType.Info);
-                return;
-            }
-            combinationPattern = Mathf.Clamp(combinationPattern, 0, patterns.Count - 1);
-            NormalizeHiddenSelection();
-            using (new EditorGUILayout.HorizontalScope())
-            {
-                GUILayout.Label("기본 패턴", GUILayout.Width(65));
-                combinationPattern = EditorGUILayout.Popup(combinationPattern, patterns.ConvertAll(p => p.name).ToArray(), GUILayout.Width(180));
-                GUILayout.Label("hidden", GUILayout.Width(45));
-                DrawHiddenChoice(150);
-                seed = EditorGUILayout.IntField("시드", seed);
-                if (GUILayout.Button("새 시드", GUILayout.Width(70))) seed = RandomMarketGenerator.NewSeed();
-                if (GUILayout.Button("배율·위치 초기화", GUILayout.Width(125))) { marketZoom = 1; marketCenterBps = 0; }
-            }
-            EditorGUILayout.LabelField("기업별 hidden: AI/BIO는 Decline·Lightning·Crash, FOOD/AUTO는 UpDown·DownUp. 휠: 확대·축소 / 가운데 버튼 또는 Alt+왼쪽 드래그: 세로 이동", EditorStyles.wordWrappedMiniLabel);
-            var sample = GenerateCombinationPreview(patterns[combinationPattern], HiddenChoices[combinationHidden]);
-            marketExtentBps = 50;
-            foreach (int value in sample.DailyChangesBps) marketExtentBps = Math.Max(marketExtentBps, Math.Abs((double)value));
-            marketExtentBps *= 1.24;
-            Rect preview = GUILayoutUtility.GetRect(100, 220, GUILayout.ExpandWidth(true));
-            // Market fog belongs to the six-company view; combination previews always show the full timeline.
-            bool previousFog = marketFog;
-            try { marketFog = false; DrawCard(preview, sample, false); }
-            finally { marketFog = previousFog; }
         }
 
         private List<StockPatternSample> GenerateComparisonSamples()
@@ -444,105 +916,6 @@ namespace BlackWhale.UI.EditorTools
             marketExtentBps *= 1.24;
         }
 
-        private void DrawPatternComparison()
-        {
-            var patterns = authoringLibrary.patterns.FindAll(p => p.isBasePattern && BaseStockPatternGenerator.Shape(p) != BasePatternShape.Authored);
-            if (patterns.Count == 0)
-            {
-                EditorGUILayout.HelpBox("비교할 기본 패턴을 먼저 추가하세요.", MessageType.Info);
-                return;
-            }
-            EditorGUI.BeginChangeCheck();
-            using (new EditorGUILayout.HorizontalScope())
-            {
-                seed = EditorGUILayout.IntField(comparisonMode == 3 ? "시작 시드" : "공통 시드", seed, GUILayout.Width(240));
-                turn = EditorGUILayout.Popup(turn - 1, Turns, GUILayout.Width(75)) + 1;
-                if (GUILayout.Button("새 시드", GUILayout.Width(75))) { seed = RandomMarketGenerator.NewSeed(); GUI.changed = true; }
-                GUILayout.FlexibleSpace();
-                comparisonMode = EditorGUILayout.Popup(comparisonMode,
-                    new[] { "기본 패턴 비교 · hidden 고정", $"hidden {CompanyHiddenIndices.Length - 1}종 비교 · 기본 고정", $"기본 패턴 × hidden {CompanyHiddenIndices.Length - 1}종 전체", "여러 시드 비교 · 패턴 고정" }, GUILayout.Width(250));
-            }
-            using (new EditorGUILayout.HorizontalScope())
-            {
-                combinationPattern = Mathf.Clamp(combinationPattern, 0, patterns.Count - 1);
-                NormalizeHiddenSelection();
-                if (comparisonMode == 0 || comparisonMode == 3)
-                {
-                    GUILayout.Label("공통 hidden", GUILayout.Width(85));
-                    DrawHiddenChoice(180);
-                }
-                if (comparisonMode == 1 || comparisonMode == 3)
-                {
-                    GUILayout.Label("공통 기본 패턴", GUILayout.Width(95));
-                    combinationPattern = EditorGUILayout.Popup(combinationPattern, patterns.ConvertAll(p => p.name).ToArray(), GUILayout.Width(180));
-                }
-            }
-            if (comparisonMode == 3)
-                using (new EditorGUILayout.HorizontalScope())
-                {
-                    GUILayout.Label("시드 개수 (2~24)", GUILayout.Width(110));
-                    comparisonSeedCount = Mathf.Clamp(EditorGUILayout.IntField(comparisonSeedCount, GUILayout.Width(65)), 2, 24);
-                    GUILayout.Label("시드 간격", GUILayout.Width(70));
-                    comparisonSeedStep = Mathf.Clamp(EditorGUILayout.IntField(comparisonSeedStep, GUILayout.Width(90)), 1, 1000000);
-                    GUILayout.Label("시작 시드부터 간격만큼 증가시켜 비교합니다.", EditorStyles.miniLabel);
-                }
-            if (EditorGUI.EndChangeCheck()) { comparisonSelected = -1; panningCompany = null; }
-            using (new EditorGUILayout.HorizontalScope())
-            {
-                GUILayout.Label("열 수", GUILayout.Width(40));
-                comparisonColumns = EditorGUILayout.Popup(Mathf.Clamp(comparisonColumns, 1, 3) - 1, new[] { "1열", "2열", "3열" }, GUILayout.Width(65)) + 1;
-                highlight = GUILayout.Toggle(highlight, "패턴 위치 강조", GUILayout.Width(115));
-                showMarketCloseLine = GUILayout.Toggle(showMarketCloseLine, "꺾은선", GUILayout.Width(75));
-                if (GUILayout.Button("배율·위치 초기화", GUILayout.Width(125))) { marketZoom = 1; marketCenterBps = 0; }
-                GUILayout.Label($"공통 % 축 · {marketZoom:0.##}배", EditorStyles.miniLabel);
-            }
-            EditorGUILayout.HelpBox((comparisonMode == 3
-                ? "같은 기업·기본 패턴·hidden 선택·턴·변동폭으로 시드만 바꾸어 생성합니다. hidden을 '자동'으로 두면 시드마다 유형도 달라질 수 있습니다. "
-                : "같은 기업·시드·턴·변동폭으로 생성합니다. ")
-                + "선택한 기업에 허용된 hidden만 비교합니다. 모든 카드에 같은 % 축을 적용합니다. 휠: 함께 확대·축소 / 가운데 버튼 또는 Alt+왼쪽 드래그: 함께 세로 이동 / 카드 클릭: 상세 보기.", MessageType.Info);
-            if (comparisonMode == 3 && !ComparisonSeedRangeValid)
-            {
-                EditorGUILayout.HelpBox("마지막 시드가 정수 최댓값(2,147,483,647)을 초과합니다. 시작 시드·개수·간격을 줄여 주세요.", MessageType.Warning);
-                return;
-            }
-            var comparison = GenerateComparisonSamples();
-            FitComparisonRange(comparison);
-            string seedSummary = comparisonMode == 3 ? $"시드 {seed}~{comparison[comparison.Count - 1].Seed} · 간격 {comparisonSeedStep}" : $"시드 {seed}";
-            EditorGUILayout.LabelField($"{InvestmentRules.CompanyIds[authorCompany]} · {seedSummary} · {turn}턴 · {comparison.Count}개 결과", EditorStyles.boldLabel);
-            comparisonScroll = EditorGUILayout.BeginScrollView(comparisonScroll);
-            bool previousFog = marketFog;
-            try
-            {
-                marketFog = false;
-                if (comparisonSelected >= 0 && comparisonSelected < comparison.Count)
-                {
-                    using (new EditorGUILayout.HorizontalScope())
-                    {
-                        GUILayout.Label("선택 조합 상세", EditorStyles.boldLabel);
-                        if (GUILayout.Button("상세 닫기", GUILayout.Width(90))) comparisonSelected = -1;
-                    }
-                    if (comparisonSelected >= 0)
-                        DrawCard(GUILayoutUtility.GetRect(100, 300, GUILayout.ExpandWidth(true)), comparison[comparisonSelected], true);
-                }
-                for (int row = 0; row * comparisonColumns < comparison.Count; row++)
-                {
-                    Rect strip = GUILayoutUtility.GetRect(100, 225, GUILayout.ExpandWidth(true));
-                    float width = (strip.width - 8 * (comparisonColumns - 1)) / comparisonColumns;
-                    for (int column = 0; column < comparisonColumns; column++)
-                    {
-                        int index = row * comparisonColumns + column;
-                        if (index >= comparison.Count) break;
-                        Rect card = new Rect(strip.x + column * (width + 8), strip.y, width, 217);
-                        DrawCard(card, comparison[index], index == comparisonSelected);
-                        if (Event.current.type == EventType.MouseDown && Event.current.button == 0 && card.Contains(Event.current.mousePosition))
-                        { comparisonSelected = index == comparisonSelected ? -1 : index; Event.current.Use(); Repaint(); }
-                    }
-                }
-            }
-            finally { marketFog = previousFog; EditorGUILayout.EndScrollView(); }
-            if (Event.current.type == EventType.MouseMove || Event.current.type == EventType.MouseLeaveWindow) Repaint();
-        }
-
         private void SaveDraft(bool duplicate)
         {
             var previous = authoringLibrary.Copy();
@@ -565,10 +938,18 @@ namespace BlackWhale.UI.EditorTools
             saved.name = saved.name.Trim(); saved.Validate();
             var existing = authoringLibrary.patterns.Find(p => p.id == saved.id && (p.isBasePattern || p.companyId == saved.companyId));
             if (duplicate || existing == null)
-            { saved.id = Guid.NewGuid().ToString("N"); saved.useCustomProbability = false; saved.probabilityPercent = 0; }
+            {
+                saved.id = Guid.NewGuid().ToString("N");
+                saved.useCustomProbability = false; saved.probabilityPercent = 0;
+                saved.useRiskyProbability = false; saved.riskyProbabilityPercent = 0;
+                saved.useStableProbability = false; saved.stableProbabilityPercent = 0;
+            }
             else
-            { saved.useCustomProbability = existing.useCustomProbability; saved.probabilityPercent = existing.probabilityPercent; }
-            if (saved.isBasePattern) { saved.useCustomProbability = false; saved.probabilityPercent = 0; }
+            {
+                saved.useCustomProbability = existing.useCustomProbability; saved.probabilityPercent = existing.probabilityPercent;
+                saved.useRiskyProbability = existing.useRiskyProbability; saved.riskyProbabilityPercent = existing.riskyProbabilityPercent;
+                saved.useStableProbability = existing.useStableProbability; saved.stableProbabilityPercent = existing.stableProbabilityPercent;
+            }
             return saved;
         }
 
@@ -576,7 +957,7 @@ namespace BlackWhale.UI.EditorTools
         {
             try
             {
-                authoringLibrary.Copy(); // Validate every company before persisting probability changes.
+                authoringLibrary.Copy(); // Validate every company and rule before persisting.
                 Directory.CreateDirectory(Path.GetDirectoryName(LibraryPath));
                 string json = JsonUtility.ToJson(authoringLibrary, true);
                 File.WriteAllText(LibraryPath, json, new System.Text.UTF8Encoding(false));
@@ -588,21 +969,21 @@ namespace BlackWhale.UI.EditorTools
 
         private void DrawAuthorCanvas(Rect outer)
         {
-            EditorGUI.DrawRect(outer, new Color(.06f, .08f, .12f));
+            EditorGUI.DrawRect(outer, Palette.Background);
             Rect rect = new Rect(outer.x + 24, outer.y + 24, outer.width - 48, outer.height - 70);
             Vector2 Screen(Vector2 p) => new Vector2(rect.x + p.x * rect.width, rect.center.y - p.y * rect.height / 2);
             Vector2 Local(Vector2 p) => SnapDrawingPoint(new Vector2((p.x - rect.x) / rect.width, (rect.center.y - p.y) * 2 / rect.height));
             Handles.BeginGUI();
-            Handles.color = new Color(.25f, .3f, .4f);
+            Handles.color = Palette.Grid;
             int tickStep = Math.Max(1, Mathf.CeilToInt(CanvasDays / 120f));
             for (int day = 0; day <= CanvasDays; day += tickStep)
             {
-                Handles.color = day % 5 == 0 ? new Color(.4f, .48f, .6f) : new Color(.22f, .27f, .35f);
+                Handles.color = day % 5 == 0 ? Palette.CardBorder : Palette.Grid;
                 float x = rect.x + rect.width * day / CanvasDays;
                 Handles.DrawLine(new Vector2(x, rect.y), new Vector2(x, rect.yMax));
             }
             Handles.DrawLine(new Vector2(rect.x, rect.center.y), new Vector2(rect.xMax, rect.center.y));
-            Handles.color = new Color(.25f, .85f, .95f);
+            Handles.color = Palette.Accent;
             for (int i = 1; i < connectedPoints.Count; i++) Handles.DrawAAPolyLine(3, Screen(drawingPoints[connectedPoints[i - 1]]), Screen(drawingPoints[connectedPoints[i]]));
             Handles.EndGUI();
             int labelStep = CanvasDays <= 30 ? 1 : Math.Max(5, Mathf.CeilToInt(CanvasDays / 30f));
@@ -677,7 +1058,7 @@ namespace BlackWhale.UI.EditorTools
             if (draft.vertices.Count < requiredPoints)
             {
                 if (Event.current.type == EventType.Repaint) previewCandleCount = 0;
-                EditorGUI.DrawRect(rect, new Color(.06f, .08f, .12f));
+                EditorGUI.DrawRect(rect, Palette.Background);
                 GUI.Label(new Rect(rect.x + 12, rect.y + 12, rect.width - 24, 22), $"점을 {requiredPoints}개 이상 추가하면 일봉 미리보기가 표시됩니다.", EditorStyles.whiteMiniLabel);
                 return;
             }
@@ -689,13 +1070,13 @@ namespace BlackWhale.UI.EditorTools
             var bars = DailyBarModel.FromDailyChanges(values);
             if (Event.current.type == EventType.Repaint) previewCandleCount = bars.Length;
             var range = ChartVerticalRange.FromVisibleValues(values);
-            EditorGUI.DrawRect(rect, new Color(.06f, .08f, .12f));
+            EditorGUI.DrawRect(rect, Palette.Background);
             Rect plot = new Rect(rect.x + 50, rect.y + 8, rect.width - 58, rect.height - 32);
             float Y(int value) => plot.yMax - (float)range.Fraction(value) * plot.height;
             float slot = plot.width / bars.Length;
             float width = Math.Max(1, slot * .62f);
             Handles.BeginGUI();
-            Handles.color = new Color(.35f, .4f, .47f);
+            Handles.color = Palette.SubText;
             Handles.DrawDottedLine(new Vector2(plot.x, Y(0)), new Vector2(plot.xMax, Y(0)), 4);
             Handles.EndGUI();
             foreach (var bar in bars)
@@ -715,8 +1096,8 @@ namespace BlackWhale.UI.EditorTools
             for (int day = 0; day <= previewDays; day += Math.Max(1, Mathf.CeilToInt(previewDays / 15f)))
                 GUI.Label(new Rect(plot.x + (day + .5f) * slot - 10, plot.yMax + 3, 40, 18), day + "일", EditorStyles.whiteMiniLabel);
             EditorGUILayout.LabelField(generated
-                ? $"규칙 생성 · 기본 {sample.StartDay}~{sample.EndDay}일 · hidden {sample.Hidden} · 시드 {seed}"
-                : "실제 게임과 동일한 가격 데이터 · 빨강: 양봉 · 파랑: 음봉 · 적용 배율 " + scale.ToString("P1"), EditorStyles.miniLabel);
+                ? $"규칙 생성 · 기본 {sample.StartDay}~{sample.EndDay}일 · HIDDEN {sample.Hidden} ({sample.HiddenStartDay}~{sample.HiddenEndDay}일) · 시드 {seed}"
+                : "실제 게임과 동일한 가격 데이터 · 초록: 양봉 · 빨강: 음봉 · 적용 배율 " + scale.ToString("P1"), EditorStyles.miniLabel);
         }
     }
 }

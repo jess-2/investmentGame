@@ -23,7 +23,6 @@ namespace BlackWhale.UI.State
         private int _requestCounter;
 
         public ClientStateStore Store { get; }
-        public event Action<CommandResult> CommandSucceeded;
         public string LocalPlayerId => Store.LocalPlayerId;
         public bool HasCurrentPlayerView => Store.Public != null && Store.View?.turn == Store.Public.turn;
         /// <summary>BlockedLocally일 때의 사유(공통 오류 코드).</summary>
@@ -40,12 +39,7 @@ namespace BlackWhale.UI.State
         public void Dispose()
         { _client.MessageReceived -= OnMessage; Store.TradePlans.ReservationsChanged -= SyncReservations; }
 
-        private void OnMessage(ServerMessage message)
-        {
-            var outcome = Store.Apply(message);
-            if (outcome == ApplyOutcome.Applied && message.type == ServerMessageTypes.CommandResult && message.response?.success == true)
-                CommandSucceeded?.Invoke(message.response);
-        }
+        private void OnMessage(ServerMessage message) => Store.Apply(message);
 
         private void SyncReservations()
         {
@@ -60,7 +54,7 @@ namespace BlackWhale.UI.State
         {
             var plans = Store.TradePlans.ToReservations();
             if (Store.Public?.stockSystem != true) return plans;
-            return plans.Where(i => (Store.Public.phase != Protocol.Investment ||
+            return plans.Where(i => i.companyId == "BANK" ? i.intervals?.Length > 0 : (Store.Public.phase != Protocol.Investment ||
                 Store.View?.portfolio?.holdings?.Any(h => h.companyId == i.companyId && h.shares > 0) == true)).ToArray();
         }
 
@@ -172,38 +166,39 @@ namespace BlackWhale.UI.State
             !Store.HasPending(StockRules.Trade) && !Store.HasPending(StockRules.Pass);
         public CommandStatus SetStockPosition(string company, int target)
         {
-            if (!HasCurrentPlayerView || !Store.Public.stockSystem || Store.Public.phase != Protocol.Investment || Store.Public.stockSegmentRevealing || Store.Public.paused)
+            if (!HasCurrentPlayerView || !Store.Public.stockSystem || Store.Public.phase != Protocol.Investment || Store.Public.paused)
                 return Block(ErrorCodes.WrongPhase);
             if (Store.HasPending(StockRules.Position)) return CommandStatus.AlreadyPending;
-            Send(StockRules.Position, new CommandPayload { startDay = Store.Public.stockSegmentIndex * 5 + 1,
-                shareOrders = new[] { new ShareOrder { companyId = company, targetShares = target } } });
+            Send(StockRules.Position, new CommandPayload { shareOrders = new[] { new ShareOrder { companyId = company, targetShares = target } } });
             return CommandStatus.Sent;
         }
-        public CommandStatus ShareInformation(string target, string company, int startDay, string requestedCompany = null, int requestedStartDay = 0)
+        /// <summary>[실험] 풀베팅: 이 기업에 레버리지 ×2를 건다(게임당 한 번).</summary>
+        public CommandStatus UseLeverage(string company)
         {
-            if (!HasCurrentPlayerView || Store.Public?.stockSystem != true || Store.Public.phase != Protocol.Info || Store.Public.paused)
-                return Block(ErrorCodes.WrongPhase);
-            if (Store.HasPending(StockRules.ShareInformation)) return CommandStatus.AlreadyPending;
-            Send(StockRules.ShareInformation, new CommandPayload { targetPlayerId = target, companyId = company, startDay = startDay,
-                requestedCompanyId = requestedCompany, requestedStartDay = requestedStartDay });
-            return CommandStatus.Sent;
+            if (!HasCurrentPlayerView || !LeverageRules.CanUse(Store.Public, Store.View?.portfolio, company)) return Block(ErrorCodes.WrongPhase);
+            if (Store.HasPending(LeverageRules.Use)) return CommandStatus.AlreadyPending;
+            Send(LeverageRules.Use, new CommandPayload { companyId = company }); return CommandStatus.Sent;
         }
-        public CommandStatus RespondInformationExchange(string id, bool accept)
+        /// <summary>저격!: 실시간 매매 중 전광판에서 고른 플레이어를 저격한다(턴당 한 번).</summary>
+        public CommandStatus UseSnipe(string targetPlayerId)
         {
-            if (!HasCurrentPlayerView || Store.Public?.stockSystem != true || Store.Public.phase != Protocol.Info || Store.Public.paused)
-                return Block(ErrorCodes.WrongPhase);
-            if (Store.HasPending(StockRules.RespondExchange)) return CommandStatus.AlreadyPending;
-            Send(StockRules.RespondExchange, new CommandPayload { exchangeId = id, acceptExchange = accept });
-            return CommandStatus.Sent;
+            if (!HasCurrentPlayerView || !SnipeRules.CanTarget(Store.Public, Store.View?.portfolio, LocalPlayerId, targetPlayerId)) return Block(ErrorCodes.WrongPhase);
+            if (Store.HasPending(SnipeRules.Use)) return CommandStatus.AlreadyPending;
+            Send(SnipeRules.Use, new CommandPayload { targetPlayerId = targetPlayerId }); return CommandStatus.Sent;
         }
-        public CommandStatus SendTradeIntent(string target, string company, int entryDay, int exitDay)
+        /// <summary>반토막!: 실시간 매매 중 전광판에서 고른 플레이어의 이번 턴 수익을 절반으로(턴당 한 번).</summary>
+        public CommandStatus UseHalve(string targetPlayerId)
         {
-            if (!StockRules.CanShareRumor(company)) return Block("RUMOR_COMPANY_NOT_ALLOWED");
-            if (!HasCurrentPlayerView || Store.Public?.stockSystem != true || Store.Public.phase != Protocol.Info || Store.Public.paused)
-                return Block(ErrorCodes.WrongPhase);
-            if (Store.HasPending(StockRules.SendPlan)) return CommandStatus.AlreadyPending;
-            Send(StockRules.SendPlan, new CommandPayload { targetPlayerId = target, companyId = company, startDay = entryDay, endDay = exitDay });
-            return CommandStatus.Sent;
+            if (!HasCurrentPlayerView || !HalveRules.CanTarget(Store.Public, Store.View?.portfolio, LocalPlayerId, targetPlayerId)) return Block(ErrorCodes.WrongPhase);
+            if (Store.HasPending(HalveRules.Use)) return CommandStatus.AlreadyPending;
+            Send(HalveRules.Use, new CommandPayload { targetPlayerId = targetPlayerId }); return CommandStatus.Sent;
+        }
+        /// <summary>뒤집기!: 실시간 매매 중 전광판에서 고른 플레이어를 몰래 노린다(턴당 한 번).</summary>
+        public CommandStatus UseReverse(string targetPlayerId)
+        {
+            if (!HasCurrentPlayerView || !ReverseRules.CanTarget(Store.Public, Store.View?.portfolio, LocalPlayerId, targetPlayerId)) return Block(ErrorCodes.WrongPhase);
+            if (Store.HasPending(ReverseRules.Use)) return CommandStatus.AlreadyPending;
+            Send(ReverseRules.Use, new CommandPayload { targetPlayerId = targetPlayerId }); return CommandStatus.Sent;
         }
         public CommandStatus PassStockDraft()
         {
@@ -212,8 +207,35 @@ namespace BlackWhale.UI.State
         }
         public CommandStatus ChooseAugment(string id, string companyId = "AI")
         {
-            if (Store.Public?.phase != StockRules.AugmentPhase || Store.Public.paused || Store.View?.portfolio == null || Store.View.portfolio.augmentChosen || Store.HasPending(StockRules.Choose)) return Block(ErrorCodes.WrongPhase);
+            if (!CanChangeAugment()) return Block(ErrorCodes.WrongPhase);
             Send(StockRules.Choose, new CommandPayload { augmentId = id, companyId = companyId }); return CommandStatus.Sent;
+        }
+        private bool CanChangeAugment() => HasCurrentPlayerView && Store.Public?.phase == StockRules.AugmentPhase
+            && !Store.Public.paused && Store.View?.portfolio != null && !Store.View.portfolio.augmentChosen
+            && !Store.HasPending(StockRules.Choose) && !Store.HasPending(StockRules.Reroll);
+        public CommandStatus RerollAugment(string id)
+        {
+            if (!CanChangeAugment()) return Block(ErrorCodes.WrongPhase);
+            int slot = Array.IndexOf(Store.View.portfolio.candidates ?? Array.Empty<string>(), id);
+            if (slot < 0 || Store.View.portfolio.candidateRerolled?.ElementAtOrDefault(slot) == true) return Block("AUGMENT_ALREADY_REROLLED");
+            if (Store.View.portfolio.augmentRerollsExhausted) return Block("NO_AUGMENT_CANDIDATES");
+            Send(StockRules.Reroll, new CommandPayload { augmentId = id }); return CommandStatus.Sent;
+        }
+        /// <summary>[실험] 그리기 턴: 그림 제출(마감 전에는 다시 보내서 바꿀 수 있다).</summary>
+        public CommandStatus SubmitDrawing(int[] points)
+        {
+            if (Store.Public?.phase != DrawRules.Phase || Store.Public.paused) return Block(ErrorCodes.WrongPhase);
+            if (!DrawRules.IsValid(points)) return Block(ErrorCodes.InvalidRequest);
+            if (Store.HasPending(DrawRules.Submit)) return CommandStatus.AlreadyPending;
+            Send(DrawRules.Submit, new CommandPayload { drawing = (int[])points.Clone() }); return CommandStatus.Sent;
+        }
+        /// <summary>[실험] 그리기 턴: 진짜가 될 그림에 투표(내 그림 제외, 마감 전에는 바꿀 수 있다).</summary>
+        public CommandStatus VoteDrawing(string label)
+        {
+            if (Store.Public?.phase != DrawRules.VotePhase || Store.Public.paused) return Block(ErrorCodes.WrongPhase);
+            if (string.IsNullOrEmpty(label)) return Block(ErrorCodes.InvalidRequest);
+            if (Store.HasPending(DrawRules.Vote)) return CommandStatus.AlreadyPending;
+            Send(DrawRules.Vote, new CommandPayload { drawLabel = label }); return CommandStatus.Sent;
         }
         public CommandStatus UseDraftPriority()
         {
@@ -240,7 +262,7 @@ namespace BlackWhale.UI.State
             if (s == null) return CommandStatus.NoState;
             if (s.paused) return Block(ErrorCodes.GamePaused);
             if (!CanFinishPhase()) return Block(ErrorCodes.WrongPhase);
-            var requestId = Send(CommandTypes.CompletePhase, new CommandPayload());
+            var requestId = Send(CommandTypes.CompletePhase, new CommandPayload { phase = s.phase });
             Store.MarkPhaseCompleted(requestId, s.turn, s.phase);
             return CommandStatus.Sent;
         }
@@ -248,6 +270,9 @@ namespace BlackWhale.UI.State
         public bool CanCompleteStep()
         {
             var s = Store.Public;
+            // [실험] 그리기 턴: 개발자 모드에서도 내 그림 제출·투표 전에는 '다음 단계'로 건너뛰지 않는다(봇이 끝나면 바로 진행됨).
+            if (s?.stockSystem == true && s.phase == DrawRules.Phase && s.draw?.submittedIds?.Contains(LocalPlayerId) != true) return false;
+            if (s?.stockSystem == true && s.phase == DrawRules.VotePhase && s.draw?.votedIds?.Contains(LocalPlayerId) != true) return false;
             if (s?.developerMode == true && s.stockSystem)
                 return IsHost && !s.paused && s.phase != Protocol.Lobby && s.phase != Protocol.Ended && !Store.HasPending("DEV_NEXT");
             if (s?.stockSystem == true && s.phase == Protocol.Investment)
@@ -271,7 +296,6 @@ namespace BlackWhale.UI.State
         {
             var s = Store.Public;
             if (s == null || s.paused || s.publicSelectionActive || IsDoneForCurrentPhase) return false;
-            if (s.phase == Protocol.Info && Store.View?.informationExchanges?.Any(e => e.status == "PENDING") == true) return false;
             if (s.stockSystem && !HasCurrentPlayerView) return false;
             return s.phase == Protocol.Info || s.phase == Protocol.Reveal || s.phase == Protocol.Result ||
                 (s.phase == Protocol.AbilitySelection && IsHost);
@@ -327,6 +351,7 @@ namespace BlackWhale.UI.State
             var s = Store.Public;
             if (s == null || !HasCurrentPlayerView) return CommandStatus.NoState;
             if (!s.stockSystem || s.phase != Protocol.Info || s.paused) return Block(ErrorCodes.WrongPhase);
+            if (companyId == "BANK") return Block("ALREADY_VISIBLE");
             if (Store.HasPending(CommandTypes.BuyInformationWindow)) return CommandStatus.AlreadyPending;
             Send(CommandTypes.BuyInformationWindow, new CommandPayload { companyId = companyId, informationDays = count });
             return CommandStatus.Sent;
@@ -352,6 +377,43 @@ namespace BlackWhale.UI.State
         // ------------------------------------------------------------------
         // 내부
         // ------------------------------------------------------------------
+
+        /// <summary>실시간 경쟁 채팅 및 퀵 리액션 전송(매매 버튼을 잠그지 않는다).</summary>
+        public CommandStatus SendChat(string text)
+        {
+            if (Store.Public == null || Store.Public.phase == Protocol.Ended) return CommandStatus.NoState;
+            if (Store.Public.paused) return Block(ErrorCodes.GamePaused);
+            string clean = SanitizeChatText(text, 40);
+            if (clean.Length == 0) return Block(ErrorCodes.InvalidRequest);
+            Send(CommandTypes.SendChat, new CommandPayload { chatText = clean }, notify: false);
+            return CommandStatus.Sent;
+        }
+
+        private static string SanitizeChatText(string input, int maxCodeUnits)
+        {
+            string trimmed = (input ?? "").Replace("\r", " ").Replace("\n", " ").Trim();
+            if (trimmed.Length == 0) return "";
+            var sb = new System.Text.StringBuilder(Math.Min(trimmed.Length, maxCodeUnits));
+            for (int i = 0; i < trimmed.Length; i++)
+            {
+                char ch = trimmed[i];
+                if (char.IsHighSurrogate(ch))
+                {
+                    if (i + 1 < trimmed.Length && char.IsLowSurrogate(trimmed[i + 1]))
+                    {
+                        if (sb.Length + 2 > maxCodeUnits) break;
+                        sb.Append(ch);
+                        sb.Append(trimmed[++i]);
+                    }
+                }
+                else if (!char.IsLowSurrogate(ch))
+                {
+                    if (sb.Length + 1 > maxCodeUnits) break;
+                    sb.Append(ch);
+                }
+            }
+            return sb.ToString().Trim();
+        }
 
         public CommandStatus RefreshPlayerView()
         {

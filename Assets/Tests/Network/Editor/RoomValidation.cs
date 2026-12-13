@@ -228,10 +228,10 @@ namespace BlackWhale.Tests
                     o.intervals[0].entryDay == 0 && o.intervals[0].exitDay == 5), "50:50 0-5 default");
             }
             h.Clock.Seconds = 115; h.Room.Tick();
-            Check(h.Room.Snapshot().phase == Protocol.Result && h.Room.Snapshot().phaseEndsAtServerSeconds == 120, "result5");
+            Check(h.Room.Snapshot().phase == Protocol.Result && h.Room.Snapshot().phaseEndsAtServerSeconds == 123, "result8");
             h.Room.Tick(); Check(h.Market.SettlementCalls == 1 && h.Market.LockCalls == 1, "once per turn");
-            h.Clock.Seconds = 120; h.Room.Tick();
-            Check(h.Room.Snapshot().phase == Protocol.Ended && h.Information.GrantCalls == 1, "one-turn prototype ends at120");
+            h.Clock.Seconds = 123; h.Room.Tick();
+            Check(h.Room.Snapshot().phase == Protocol.Ended && h.Information.GrantCalls == 1, "one-turn prototype ends at123");
         }
         private void AllComplete()
         {

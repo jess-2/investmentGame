@@ -10,6 +10,7 @@ namespace BlackWhale.Rules
     {
         public string companyId;
         public long allocatedAssets, profit;
+        public long baseProfit, augmentBonus;
         public int returnBps;
     }
 
@@ -17,6 +18,7 @@ namespace BlackWhale.Rules
     {
         public string playerId;
         public long startingAssets, profit, endingAssets;
+        public long baseProfit, augmentBonus;
         public int turnReturnBps;
         public List<CompanyProfit> companyProfits = new List<CompanyProfit>();
     }

@@ -25,6 +25,7 @@ namespace BlackWhale.Flow
             EnableProgressionFeatures = enableProgressionFeatures;
         }
         public static GameSettings Fixture => new GameSettings(50, 1, enableProgressionFeatures: false);
-        public static GameSettings StockGame => new GameSettings(120, StockRules.Turns, enableProgressionFeatures: false);
+        // 정보 탐색 60초, 증강 선택 40초(증강 화면에서 '차트 보기'로 차트를 확인할 시간 포함).
+        public static GameSettings StockGame => new GameSettings(60, StockRules.Turns, 40, enableProgressionFeatures: false);
     }
 }

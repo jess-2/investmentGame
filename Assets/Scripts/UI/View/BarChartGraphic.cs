@@ -1,10 +1,11 @@
 // NEXT-D01 일봉(캔들) 그래프(uGUI Graphic). 실제 주식 차트처럼 하루 = 봉 1개.
 // - 세로축 = 0일차 대비 %. 몸통은 시가(전날 종가)→종가(그날 값) 사이에 뜬다(0% 기준선에 붙지 않음).
-// - 양봉(종가>시가) 빨강, 음봉(종가<시가) 파랑, 보합은 가는 가로선. 색과 함께 툴팁의 '양봉/음봉' 문구로도 구분된다.
+// - 양봉(종가>시가) 초록, 음봉(종가<시가) 빨강, 보합은 가는 가로선. 색과 함께 툴팁의 '양봉/음봉' 문구로도 구분된다.
 // - 하루 값이 1개뿐이라 고가·저가가 없으므로 꼬리는 그리지 않는다(값을 지어내지 않음).
 // - 전날이 미열람이면 시가를 모르므로 종가 위치에 회색 표식만 그린다. 미열람 날짜는 칸 전체 음영(값 없음).
 // - 날짜 좌표는 DayAxis(31등분)를 쓰며, 같은 규칙으로 클릭 날짜를 계산한다(ChartPointerLayer).
 // - 선택 구간·진입일 후보·미리보기·마우스 위치 강조도 날짜 기준으로 그린다(값이 없는 날짜도 가능).
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using BlackWhale.Shared;
@@ -18,13 +19,17 @@ namespace BlackWhale.UI.View
     [RequireComponent(typeof(CanvasRenderer))]
     public sealed class BarChartGraphic : MaskableGraphic
     {
-        public static readonly Color32 UpColor = new Color32(0xFF, 0x4D, 0x4F, 0xFF); // 상승 봉: 빨강(무채색 테마 예외, 검정 바탕용 밝은 빨강)
-        public static readonly Color32 DownColor = new Color32(0x3D, 0x8B, 0xFF, 0xFF); // 하락 봉: 파랑(무채색 테마 예외)
+        public static readonly Color32 UpColor = new Color32(0x22, 0xC5, 0x5E, 0xFF); // 상승 봉(양봉): 초록(해외주식·코인식)
+        public static readonly Color32 DownColor = new Color32(0xEF, 0x44, 0x44, 0xFF); // 하락 봉(음봉): 빨강
         public static readonly Color32 ZeroColor = new Color32(0xB0, 0x93, 0x6D, 0xFF);
         public static readonly Color32 FlatColor = new Color32(0xB0, 0x93, 0x6D, 0xFF);
         public static readonly Color32 UnknownOpenColor = new Color32(0x79, 0x65, 0x4B, 0xFF);
         public static readonly Color32 SubGridColor = new Color32(0x1F, 0x1A, 0x13, 0xFF);
         public static readonly Color32 HiddenColor = new Color32(0x9A, 0x81, 0x5F, 0x1C);
+        // 코인으로 직접 구매해 연 날짜: 테마 베이지로 살짝 밝힌 바탕 + 위쪽 띠(정보 구매 창·매수 창 공통, 턴이 바뀌면 그 턴의 구매 기록만 보여서 자연히 초기화)
+        public static readonly Color32 PurchasedColor = new Color32(0xD9, 0xC7, 0xA0, 0x26);
+        public static readonly Color32 PurchasedEdgeColor = new Color32(0xD9, 0xC7, 0xA0, 0x9A);
+        public static bool IsPurchased(DayBar bar) => !string.IsNullOrEmpty(bar.Source) && bar.Source.Contains(BlackWhale.UI.State.BundleSources.Purchased);
         public static readonly Color32 GridColor = new Color32(0x40, 0x35, 0x27, 0xFF);
         public static readonly Color32 BandColor = new Color32(0xFF, 0xFF, 0xFF, 0x30); // 선택 네모칸과 같은 색
         public static readonly Color32 BandEdgeColor = new Color32(0xFF, 0xFF, 0xFF, 0xCC);
@@ -34,15 +39,9 @@ namespace BlackWhale.UI.View
         public static readonly Color32 AllowedColor = new Color32(0x22, 0xC5, 0x5E, 0x1A);
         public static readonly Color32 AllowedEdgeColor = new Color32(0x22, 0xC5, 0x5E, 0x8C);
         public static readonly Color32 HoverColor = new Color32(0xFF, 0xFF, 0xFF, 0x14);
-        public static readonly Color32 CurrentDayColor = new Color32(0xFF, 0xFF, 0xFF, 0x18);
-        public static readonly Color32 CurrentDayEdgeColor = new Color32(0xFF, 0xFF, 0xFF, 0xE0);
+        public static readonly Color32 CurrentDayColor = new Color32(0xFF, 0xB8, 0x33, 0x2E); // 현재 일차 표시: 예약 구간(흰색)과 겹치지 않는 금빛 주황
+        public static readonly Color32 CurrentDayEdgeColor = new Color32(0xFF, 0xB8, 0x33, 0xF5);
         public static readonly Color32 TrendColor = new Color32(0xE4, 0xBE, 0x8D, 0xFF);
-        private bool IsDayRevealed(int day)
-        {
-            if (_bars == null || day < 0 || day >= _bars.Length) return false;
-            var b = _bars[day];
-            return b.Day == day && b.State != DayBarState.Hidden && b.Bps.HasValue;
-        }
         private int? _trendThroughDay;
         public void SetTrendThroughDay(int? day)
         {
@@ -61,26 +60,12 @@ namespace BlackWhale.UI.View
             SetVerticesDirty();
         }
 
+        // 미열람 꼬리 구간은 음영만 남기고 'hidden' 글자는 표시하지 않는다(오른쪽 % 눈금과 겹치지 않게).
         private bool _hiddenTail;
-        private Text _hiddenTailLabel;
         public void SetHiddenTail(bool visible)
         {
             if (_hiddenTail == visible) return;
             _hiddenTail = visible;
-            if (visible && _hiddenTailLabel == null)
-            {
-                _hiddenTailLabel = UiKit.Label(transform, "HIDDEN", 14, Palette.SubText, TextAnchor.MiddleCenter, FontStyle.Bold);
-                _hiddenTailLabel.name = "HiddenTailLabel";
-                _hiddenTailLabel.raycastTarget = false;
-                _hiddenTailLabel.resizeTextForBestFit = true;
-                _hiddenTailLabel.resizeTextMinSize = 8;
-                _hiddenTailLabel.resizeTextMaxSize = 14;
-                _hiddenTailLabel.rectTransform.anchorMin = new Vector2(26f / DayAxis.Count, 0);
-                _hiddenTailLabel.rectTransform.anchorMax = Vector2.one;
-                _hiddenTailLabel.rectTransform.offsetMin = Vector2.zero;
-                _hiddenTailLabel.rectTransform.offsetMax = Vector2.zero;
-            }
-            if (_hiddenTailLabel != null) _hiddenTailLabel.gameObject.SetActive(visible);
             SetVerticesDirty();
         }
 
@@ -115,70 +100,6 @@ namespace BlackWhale.UI.View
                 s_revealStart = Time.unscaledTime;
         }
         private ChartVerticalRange _verticalRange = ChartVerticalRange.FromVisibleValues(null);
-        private bool _bioFixedAxis;
-        private bool _showFiveDaySegments;
-        private RectTransform _segmentKnowledgeRoot;
-        private Text[] _segmentKnowledgeLabels;
-        private string _segmentKnowledgeKey;
-        public void SetCompany(string company)
-        {
-            bool bio = company == "BIO";
-            bool bioChanged = _bioFixedAxis != bio;
-            _bioFixedAxis = bio;
-            if (!_showFiveDaySegments) {
-                _showFiveDaySegments = true;
-                SetVerticesDirty();
-            }
-            if (bioChanged && _bars.Length > 0) {
-                _verticalRange = _bioFixedAxis ? ChartVerticalRange.BioFixed : ChartVerticalRange.FromVisibleValues(_bars.Where(b => b.Bps.HasValue).Select(b => b.Bps.Value)
-                    .Concat(_bars.Where(b => b.Bps.HasValue && b.OpenBps.HasValue).Select(b => b.OpenBps.Value)));
-                RefreshAxisLabels();
-                SetVerticesDirty();
-            }
-        }
-        public void SetSegmentKnowledge(SegmentKnowledge[] knowledge, string companyId, Player[] players = null)
-        {
-            var entries = (knowledge ?? System.Array.Empty<SegmentKnowledge>()).Where(k => k.companyId == companyId).ToArray();
-            if (entries.Length == 0) {
-                if (_segmentKnowledgeRoot != null) _segmentKnowledgeRoot.gameObject.SetActive(false);
-                _segmentKnowledgeKey = null;
-                return;
-            }
-            if (_segmentKnowledgeRoot == null) {
-                _segmentKnowledgeRoot = UiKit.Rect(transform, "SegmentKnowledge"); UiKit.Stretch(_segmentKnowledgeRoot);
-                _segmentKnowledgeLabels = new Text[6];
-                for (int segment = 0; segment < 6; segment++) {
-                    int start = 1 + segment * 5;
-                    var label = UiKit.Label(_segmentKnowledgeRoot, "", 9, Palette.SubText, TextAnchor.LowerCenter, FontStyle.Bold);
-                    label.raycastTarget = false; label.supportRichText = true;
-                    label.horizontalOverflow = HorizontalWrapMode.Overflow;
-                    label.rectTransform.anchorMin = new Vector2(start / 31f, 0);
-                    label.rectTransform.anchorMax = new Vector2((start + 5) / 31f, 0);
-                    label.rectTransform.offsetMin = new Vector2(1, 1); label.rectTransform.offsetMax = new Vector2(-1, 15);
-                    _segmentKnowledgeLabels[segment] = label;
-                }
-            }
-            _segmentKnowledgeRoot.gameObject.SetActive(true);
-            string key = companyId + "|" + string.Join("|", entries.OrderBy(e => e.startDay).Select(e => e.startDay + ":" + string.Join(",", e.playerIds ?? System.Array.Empty<string>())));
-            key += "|" + string.Join(",", (players ?? System.Array.Empty<Player>()).Select(p => p.playerId + ":" + p.displayName));
-            if (key == _segmentKnowledgeKey) return;
-            _segmentKnowledgeKey = key;
-            for (int segment = 0; segment < 6; segment++) {
-                int start = 1 + segment * 5;
-                var entry = entries.FirstOrDefault(e => e.startDay == start);
-                var ids = entry?.playerIds ?? System.Array.Empty<string>();
-                if (ids.Length == 0) _segmentKnowledgeLabels[segment].text = "";
-                else if (ids.Contains("ALL")) _segmentKnowledgeLabels[segment].text = "공용";
-                else _segmentKnowledgeLabels[segment].text = string.Join(StockRules.CanShareRumor(companyId) ? "\n" : " ", ids.Select(id => {
-                    string name = players?.FirstOrDefault(p => p.playerId == id)?.displayName;
-                    return "<color=#" + ColorUtility.ToHtmlStringRGB(Palette.Player(id)) + ">" + (string.IsNullOrEmpty(name) ? id : name) + "</color>";
-                }));
-                var label = _segmentKnowledgeLabels[segment];
-                label.resizeTextForBestFit = StockRules.CanShareRumor(companyId);
-                label.resizeTextMinSize = 7; label.resizeTextMaxSize = 9;
-                label.rectTransform.offsetMax = new Vector2(-1, StockRules.CanShareRumor(companyId) ? 38 : 15);
-            }
-        }
         private readonly List<Vector2Int> _bands = new List<Vector2Int>();
         private RevealedInvestment[] _revealedInvestments = new RevealedInvestment[0];
         private int? _candidate;
@@ -187,45 +108,8 @@ namespace BlackWhale.UI.View
         private int? _hover;
         private Vector2Int? _allowed;
         private Vector2Int? _informationRange;
-        private int? _exchangeSendStart, _exchangeReceiveStart;
-        private RectTransform _exchangeLabelRoot;
-        private Text _exchangeSendLabel, _exchangeReceiveLabel;
         public void SetInformationWindow(int? start) => SetInformationRange(start.HasValue ? new Vector2Int(start.Value, start.Value + 4) : (Vector2Int?)null);
         public void SetInformationRange(Vector2Int? range) { _informationRange = range; SetVerticesDirty(); }
-        public void SetExchangeOverlays(int? sendStartDay, int? receiveStartDay)
-        {
-            _exchangeSendStart = sendStartDay;
-            _exchangeReceiveStart = receiveStartDay;
-            if (_exchangeLabelRoot == null && (sendStartDay.HasValue || receiveStartDay.HasValue)) {
-                _exchangeLabelRoot = UiKit.Rect(transform, "ExchangeLabels"); UiKit.Stretch(_exchangeLabelRoot);
-                _exchangeSendLabel = MakeExchangeBadge("보낼 구간", new Color32(0xFF, 0xA9, 0x28, 0xE8), new Color32(0x18, 0x18, 0x18, 0xFF));
-                _exchangeReceiveLabel = MakeExchangeBadge("받을 구간", new Color32(0x38, 0xBD, 0xF8, 0xE8), new Color32(0x18, 0x18, 0x18, 0xFF));
-            }
-            if (_exchangeLabelRoot != null) {
-                PositionExchangeBadge(_exchangeSendLabel, sendStartDay);
-                PositionExchangeBadge(_exchangeReceiveLabel, receiveStartDay);
-            }
-            SetVerticesDirty();
-        }
-        private Text MakeExchangeBadge(string caption, Color32 bg, Color32 fg)
-        {
-            var pill = UiKit.Panel(_exchangeLabelRoot, "ExchangeBadge", bg, rounded: true);
-            pill.raycastTarget = false;
-            var label = UiKit.Label(pill.transform, caption, 10, fg, TextAnchor.MiddleCenter, FontStyle.Bold);
-            label.raycastTarget = false;
-            UiKit.Stretch(label.rectTransform, 2, 0, 2, 0);
-            return label;
-        }
-        private static void PositionExchangeBadge(Text label, int? startDay)
-        {
-            var box = label.transform.parent as RectTransform;
-            bool active = startDay.HasValue && startDay.Value >= 1 && startDay.Value <= 26;
-            box.gameObject.SetActive(active);
-            if (!active) return;
-            box.anchorMin = new Vector2(startDay.Value / 31f, 1);
-            box.anchorMax = new Vector2((startDay.Value + 5) / 31f, 1);
-            box.offsetMin = new Vector2(2, -18); box.offsetMax = new Vector2(-2, -1);
-        }
         private RectTransform _tradeMarkerRoot;
         private string _tradeMarkerKey;
 
@@ -242,75 +126,31 @@ namespace BlackWhale.UI.View
         public void SetData(DayBar[] bars)
         {
             _bars = bars ?? new DayBar[0];
-            RefreshDirectionCards();
             NoteReveal();
-            _verticalRange = _bioFixedAxis ? ChartVerticalRange.BioFixed : ChartVerticalRange.FromVisibleValues(_bars.Where(b => b.Bps.HasValue).Select(b => b.Bps.Value)
+            _verticalRange = ChartVerticalRange.FromVisibleValues(_bars.Where(b => b.Bps.HasValue).Select(b => b.Bps.Value)
                 .Concat(_bars.Where(b => b.Bps.HasValue && b.OpenBps.HasValue).Select(b => b.OpenBps.Value)));
             RefreshAxisLabels();
+            if (_fillMarkerRoot != null && fills.Length > 0) RebuildFillMarkers();
             SetVerticesDirty();
         }
 
-        private Image[] _directionCards;
-        private Text[] _directionLabels;
-        private Image[][] _directionCandles;
-        private string _directionCardKey;
-        private void RefreshDirectionCards()
-        {
-            string key = string.Join(",", _bars.Select(b => b.Day + ":" + (b.Bps.HasValue ? 0 : b.SegmentDirection)));
-            if (_directionCardKey == key) return;
-            _directionCardKey = key;
-            if (_directionCards == null && !_bars.Any(b => !b.Bps.HasValue && b.SegmentDirection != 0)) return;
-            if (_directionCards == null) {
-                var root = UiKit.Rect(transform, "DirectionCards"); UiKit.Stretch(root);
-                _directionCards = new Image[6]; _directionLabels = new Text[6]; _directionCandles = new Image[6][];
-                for (int segment = 0; segment < 6; segment++) {
-                    var panel = UiKit.Panel(root, "DirectionCard_" + segment, Palette.Card, rounded: true);
-                    panel.raycastTarget = false;
-                    var label = UiKit.Label(panel.transform, "", 12, Palette.Text, TextAnchor.LowerCenter, FontStyle.Bold);
-                    label.raycastTarget = false;
-                    label.resizeTextForBestFit = true; label.resizeTextMinSize = 8; label.resizeTextMaxSize = 12;
-                    UiKit.Stretch(label.rectTransform, 1, 2, 1, 2);
-                    _directionCandles[segment] = new Image[5];
-                    for (int day = 0; day < 5; day++) {
-                        var candle = UiKit.Panel(panel.transform, "PreviewCandle_" + day, Palette.Text);
-                        candle.raycastTarget = false; _directionCandles[segment][day] = candle;
-                    }
-                    _directionCards[segment] = panel; _directionLabels[segment] = label;
-                }
-            }
-            for (int segment = 0; segment < 6; segment++) {
-                int start = 1 + segment * 5, end = start + 4;
-                var unknown = _bars.Where(b => b.Day >= start && b.Day <= end && !b.Bps.HasValue && b.SegmentDirection != 0).ToArray();
-                var card = _directionCards[segment]; card.gameObject.SetActive(unknown.Length > 0);
-                if (unknown.Length == 0) continue;
-                bool up = unknown[0].SegmentDirection > 0;
-                card.color = up ? new Color32(0x55, 0x24, 0x28, 0xF5) : new Color32(0x20, 0x35, 0x55, 0xF5);
-                card.rectTransform.anchorMin = new Vector2(unknown[0].Day / 31f, .25f);
-                card.rectTransform.anchorMax = new Vector2((end + 1) / 31f, .78f);
-                card.rectTransform.offsetMin = new Vector2(2, 0); card.rectTransform.offsetMax = new Vector2(-2, 0);
-                _directionLabels[segment].text = (segment + 1) + "구간";
-                _directionLabels[segment].color = Palette.SubText;
-                _directionLabels[segment].rectTransform.anchorMax = new Vector2(1, .2f);
-                var preview = DailyBarModel.DirectionPreview(up ? 1 : -1);
-                for (int day = 0; day < 5; day++) {
-                    var candle = _directionCandles[segment][day];
-                    float y0 = .22f + preview[day] * .72f, y1 = .22f + preview[day + 1] * .72f;
-                    candle.color = up ? (Color)UpColor : (Color)DownColor;
-                    candle.rectTransform.anchorMin = new Vector2(.1f + day * .16f, Mathf.Min(y0, y1));
-                    candle.rectTransform.anchorMax = new Vector2(.2f + day * .16f, Mathf.Max(y0, y1));
-                    candle.rectTransform.offsetMin = Vector2.zero; candle.rectTransform.offsetMax = Vector2.zero;
-                }
-            }
-        }
-
         // 세로축 % 눈금: 가로 보조선 위치에 '+2%', '0%', '-1%'처럼 0일차 대비 수익률을 글자로 붙인다.
+        // 차트 높이에 맞춰 눈금 수를 줄여서, 글자끼리 항상 일정 간격(AxisLabelMinGap 이상)으로 떨어지게 한다.
         public const int AxisTickCount = 5;
+        public const float AxisLabelHeight = 12f, AxisLabelMinGap = 20f;
         private RectTransform _axisLabelRoot;
         private string _axisKey;
+        private int AxisTickBudget()
+        {
+            float h = rectTransform.rect.height;
+            if (h <= 0) return AxisTickCount;
+            return Mathf.Clamp(Mathf.FloorToInt(h / AxisLabelMinGap) + 1, 2, AxisTickCount);
+        }
         private void RefreshAxisLabels()
         {
-            var ticks = _verticalRange.AxisTicks(AxisTickCount);
-            string key = string.Join(",", ticks) + "|" + _verticalRange.MinBps + "|" + _verticalRange.MaxBps;
+            float h = rectTransform.rect.height;
+            var ticks = _verticalRange.AxisTicks(AxisTickBudget());
+            string key = string.Join(",", ticks) + "|" + _verticalRange.MinBps + "|" + _verticalRange.MaxBps + "|" + Mathf.RoundToInt(h);
             if (key == _axisKey) return;
             _axisKey = key;
             if (_axisLabelRoot == null)
@@ -319,15 +159,18 @@ namespace BlackWhale.UI.View
                 UiKit.Stretch(_axisLabelRoot);
             }
             UiKit.Clear(_axisLabelRoot);
+            float half = AxisLabelHeight * .5f;
             foreach (int tick in ticks)
             {
                 float f = (float)_verticalRange.Fraction(tick);
-                bool nearTop = f > .85f;
+                // 글자 가운데를 눈금선에 맞추되, 차트 위·아래 밖으로 나가지 않게 안쪽으로 붙인다.
+                float y = h > 0 ? Mathf.Clamp(f * h, half + 1, h - half - 1) : f * h;
                 var label = UiKit.Label(_axisLabelRoot, DisplayFormat.Percent(tick), 9,
-                    tick == 0 ? (Color)ZeroColor : Palette.SubText, nearTop ? TextAnchor.UpperRight : TextAnchor.LowerRight);
+                    tick == 0 ? (Color)ZeroColor : Palette.SubText, TextAnchor.MiddleRight);
                 label.name = "AxisTick_" + tick;
+                label.raycastTarget = false;
                 label.horizontalOverflow = HorizontalWrapMode.Overflow;
-                UiKit.Place(label.rectTransform, new Vector2(1, f), new Vector2(1, nearTop ? 1 : 0), new Vector2(-2, nearTop ? -1 : 1), new Vector2(48, 12));
+                UiKit.Place(label.rectTransform, new Vector2(1, 0), new Vector2(1, .5f), new Vector2(-2, y), new Vector2(48, AxisLabelHeight));
             }
         }
 
@@ -338,12 +181,76 @@ namespace BlackWhale.UI.View
             SetVerticesDirty();
         }
 
+        // 진입가(평단가) 점선 + 현재가(진입·청산 시 가격) 실선.
+        public static readonly Color32 AverageEntryColor = new Color32(0xFF, 0xD5, 0x4F, 0xFF);
+        public static readonly Color32 LiveNeutralColor = new Color32(0xE0, 0xD2, 0xB4, 0xFF);
+        public static readonly Color32 LiveProfitColor = new Color32(0x36, 0xC9, 0x6E, 0xFF);
+        public static readonly Color32 LiveLossColor = new Color32(0xF0, 0x52, 0x52, 0xFF);
+        private int? _averageEntryBps;
+        private int _averageEntryDay;
+        private int? _livePriceBps;
+        private int _livePositionSign = 1;
+
+        /// <summary>진입가 대비 현재 청산 시 수익률/손해율 리치 텍스트(수익 초록, 손해 빨강).</summary>
+        public static string FormatUnrealizedReturn(int deltaBps)
+        {
+            string pct = DisplayFormat.Percent(deltaBps);
+            if (deltaBps > 0) return "<color=#5CD17A><b>" + pct + "</b></color>";
+            if (deltaBps < 0) return "<color=#FF5A5A><b>" + pct + "</b></color>";
+            return "<color=#E0D2B4><b>0%</b></color>";
+        }
+
+        private Color32 CurrentLiveLineColor()
+        {
+            if (!_livePriceBps.HasValue || !_averageEntryBps.HasValue) return LiveNeutralColor;
+            int delta = (_livePriceBps.Value - _averageEntryBps.Value) * _livePositionSign;
+            if (delta > 0) return LiveProfitColor;
+            if (delta < 0) return LiveLossColor;
+            return LiveNeutralColor;
+        }
+
+        /// <summary>실시간 매매 중이면 진입가(평단가) 선과 현재가 선을 켜고, 아니면 끈다.</summary>
+        public void ShowAverageEntry(PublicState state, PortfolioState portfolio, string companyId, bool revealed, int? currentCloseBps = null)
+        {
+            bool live = !revealed && state?.stockSystem == true && state.phase == Protocol.Investment;
+            var h = live
+                ? portfolio?.holdings?.FirstOrDefault(x => x != null && x.companyId == companyId && x.activeShares != 0 && x.entryDay >= 0) : null;
+            int sign = h != null && h.activeShares < 0 ? -1 : 1;
+            SetPriceLines(h?.averageEntryBps, h?.entryDay ?? 0, live ? currentCloseBps : null, sign);
+        }
+
+        /// <summary>평단가(0일 대비 bps)와 처음 산 날. null이면 선을 숨긴다.</summary>
+        public void SetAverageEntry(int? bps, int entryDay) => SetPriceLines(bps, entryDay, _livePriceBps, _livePositionSign);
+
+        public void SetPriceLines(int? entryBps, int entryDay, int? livePriceBps, int positionSign = 1)
+        {
+            entryDay = Mathf.Clamp(entryDay, 0, DayAxis.Count - 1);
+            int sign = positionSign < 0 ? -1 : 1;
+            bool changed = _averageEntryBps != entryBps || _averageEntryDay != entryDay || _livePriceBps != livePriceBps || _livePositionSign != sign;
+            _averageEntryBps = entryBps;
+            _averageEntryDay = entryDay;
+            _livePriceBps = livePriceBps;
+            _livePositionSign = sign;
+            if (changed) SetVerticesDirty();
+        }
+
         private StockFill[] fills = new StockFill[0];
         private RectTransform _fillMarkerRoot;
         private string _fillMarkerKey;
         public void SetFills(StockFill[] value)
         {
-            fills = value ?? System.Array.Empty<StockFill>();
+            // 같은 날짜에 여러 번 체결해도 차트에는 방향별 표식 하나만 표시한다.
+            // 실제 주문·보유 수량은 서버 데이터에 그대로 남고, 이 배열은 화면 표시용으로만 합친다.
+            fills = (value ?? System.Array.Empty<StockFill>())
+                .Where(f => f.quantity != 0)
+                .GroupBy(f => new { f.playerId, f.day, buy = f.quantity > 0 })
+                .Select(g => new StockFill
+                {
+                    playerId = g.Key.playerId,
+                    day = g.Key.day,
+                    quantity = g.Sum(f => f.quantity)
+                })
+                .ToArray();
             string key = string.Join(";", fills.Select(f => f.playerId + ":" + f.day + ":" + f.quantity));
             if (key != _fillMarkerKey)
             {
@@ -397,6 +304,7 @@ namespace BlackWhale.UI.View
         protected override void OnRectTransformDimensionsChange()
         {
             base.OnRectTransformDimensionsChange();
+            if (_axisKey != null) RefreshAxisLabels(); // 높이가 바뀌면 눈금 수·위치 다시 계산
             if (_fillMarkerRoot != null && fills.Length > 0)
             {
                 RebuildFillMarkers();
@@ -406,17 +314,6 @@ namespace BlackWhale.UI.View
 
         /// <summary>false면 구간 띠만 그리고 'N일 시가 / N일 종가' 글자는 붙이지 않는다(정보 구매 창 예약용).</summary>
         public bool ShowTradeLabels = true;
-        private ChartPlanOverlay[] _planOverlays = System.Array.Empty<ChartPlanOverlay>();
-        public ChartPlanOverlay[] PlanOverlays => _planOverlays.Select(i => new ChartPlanOverlay { playerId = i.playerId,
-            entryDay = i.entryDay, exitDay = i.exitDay, rumor = i.rumor }).ToArray();
-        public void SetPlanOverlays(IEnumerable<ChartPlanOverlay> overlays)
-        {
-            var next = (overlays ?? System.Array.Empty<ChartPlanOverlay>()).Where(i => i != null).ToArray();
-            if (_planOverlays.Select(i => i.playerId + ":" + i.entryDay + ":" + i.exitDay + ":" + i.rumor)
-                .SequenceEqual(next.Select(i => i.playerId + ":" + i.entryDay + ":" + i.exitDay + ":" + i.rumor))) return;
-            _planOverlays = next.Select(i => new ChartPlanOverlay { playerId = i.playerId, entryDay = i.entryDay, exitDay = i.exitDay, rumor = i.rumor }).ToArray();
-            SetVerticesDirty();
-        }
 
         /// <summary>진입·청산 띠/표시, 플레이어 수익률 글자, 매수·매도 체결 표시를 모두 지운다(시장 공개·투자 결과 화면용).</summary>
         public void ClearTradeOverlays()
@@ -424,8 +321,8 @@ namespace BlackWhale.UI.View
             _revealedInvestments = new RevealedInvestment[0];
             fills = System.Array.Empty<StockFill>();
             _fillMarkerKey = string.Empty;
+            if (_fillMarkerRoot != null) UiKit.Clear(_fillMarkerRoot);
             _bands.Clear();
-            _planOverlays = System.Array.Empty<ChartPlanOverlay>();
             SetVerticesDirty();
             if (_tradeMarkerKey == "none") return;
             _tradeMarkerKey = "none";
@@ -449,12 +346,15 @@ namespace BlackWhale.UI.View
                 TradeMarker("ExitMarker_" + i, ranges[i].exitDay + "일 종가", ranges[i].exitDay, (i % 2) * 2 + 1, Palette.Accent, true);
             }
         }
-        public void SetRevealedInvestments(IEnumerable<RevealedInvestment> investments)
+        private Func<string, Color> revealedPlayerColor;
+        public void SetRevealedInvestments(IEnumerable<RevealedInvestment> investments, Func<string, string> displayName = null, Func<string, Color> playerColor = null)
         {
+            revealedPlayerColor = playerColor;
             _bands.Clear();
             _revealedInvestments = (investments ?? new RevealedInvestment[0]).ToArray();
             string key = "reveal:" + string.Join(";", _revealedInvestments.Select(i => i.playerId + ":" + i.returnBps + ":" +
                 string.Join(",", i.intervals.Select(v => v.entryDay + "-" + v.exitDay + "=" + v.returnBps))));
+            key += ":colors:" + string.Join(",", _revealedInvestments.Select(i => ColorUtility.ToHtmlStringRGBA(playerColor?.Invoke(i.playerId) ?? Palette.Player(i.playerId))));
             SetVerticesDirty();
             if (key == _tradeMarkerKey) return;
             _tradeMarkerKey = key;
@@ -464,8 +364,8 @@ namespace BlackWhale.UI.View
             for (int i = 0; i < _revealedInvestments.Length; i++)
             {
                 var p = _revealedInvestments[i];
-                var label = UiKit.Label(_tradeMarkerRoot, "■ " + p.playerId + "  " + DisplayFormat.Percent(p.returnBps), 10,
-                    Palette.Player(p.playerId), TextAnchor.UpperLeft, FontStyle.Bold);
+                var label = UiKit.Label(_tradeMarkerRoot, "■ " + (displayName == null ? p.playerId : displayName(p.playerId)) + "  " + DisplayFormat.Percent(p.returnBps), 10,
+                    playerColor?.Invoke(p.playerId) ?? Palette.Player(p.playerId), TextAnchor.UpperLeft, FontStyle.Bold);
                 label.name = "RevealedPlayer_" + p.playerId;
                 UiKit.Place(label.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(3, -i * 14), new Vector2(128, 14));
             }
@@ -546,6 +446,19 @@ namespace BlackWhale.UI.View
                 Quad(vh, x0 + 0.5f, r.yMin, x0 + slot - 0.5f, r.yMax, HiddenColor);
             }
 
+            // 코인으로 연 날짜: 이어진 날짜는 한 덩어리로 칠해서 '내가 산 구간'이 한눈에 보이게 한다.
+            for (int i = 0; i < _bars.Length; i++)
+            {
+                if (!IsPurchased(_bars[i])) continue;
+                int j = i;
+                while (j + 1 < _bars.Length && IsPurchased(_bars[j + 1]) && _bars[j + 1].Day == _bars[j].Day + 1) j++;
+                float px0 = DayAxis.LeftX(_bars[i].Day, r.xMin, r.width);
+                float px1 = DayAxis.LeftX(_bars[j].Day, r.xMin, r.width) + slot;
+                Quad(vh, px0, r.yMin, px1, r.yMax, PurchasedColor);
+                Quad(vh, px0, r.yMax - 2f, px1, r.yMax, PurchasedEdgeColor);
+                i = j;
+            }
+
             // 클릭 가능한 날짜(진입 가능 범위 또는 청산 가능 범위). 미열람 음영 위에 겹쳐 그린다.
             if (_allowed.HasValue)
             {
@@ -579,29 +492,10 @@ namespace BlackWhale.UI.View
                 Quad(vh, left, r.yMin, right, r.yMax, CurrentDayColor); // 테두리는 맨 위에 따로
             }
             foreach (var b in _bands) Band(vh, r, b.x, b.y, BandColor, false); // 테두리는 맨 위에 네 변 모두(아래)
-            foreach (var note in _planOverlays) {
-                Color32 edge = Palette.Player(note.playerId); var fill = edge; fill.a = note.rumor ? (byte)16 : (byte)34;
-                Band(vh, r, note.entryDay, note.exitDay, fill, false);
-                float left = DayAxis.LeftX(note.entryDay, r.xMin, r.width);
-                float right = DayAxis.LeftX(note.exitDay + 1, r.xMin, r.width);
-                int laneIndex = Mathf.Max(0, note.playerId == "P1" ? 0 : note.playerId == "P2" ? 1 : note.playerId == "P3" ? 2 : 3);
-                float lane = r.yMin + 3 + laneIndex * 5;
-                if (note.rumor) {
-                    for (float x = left; x < right; x += 8) Quad(vh, x, lane, Mathf.Min(x + 5, right), lane + 3, edge);
-                    for (float y = r.yMin; y < r.yMax; y += 8) {
-                        Quad(vh, left, y, left + 1.5f, Mathf.Min(y + 4, r.yMax), edge);
-                        Quad(vh, right - 1.5f, y, right, Mathf.Min(y + 4, r.yMax), edge);
-                    }
-                } else {
-                    Quad(vh, left, lane, right, lane + 3, edge);
-                    Quad(vh, left, r.yMin, left + 1.5f, r.yMax, edge);
-                    Quad(vh, right - 1.5f, r.yMin, right, r.yMax, edge);
-                }
-            }
             for (int p = 0; p < _revealedInvestments.Length; p++)
             {
                 var position = _revealedInvestments[p];
-                Color32 edge = Palette.Player(position.playerId); var fill = edge; fill.a = 18;
+                Color32 edge = revealedPlayerColor?.Invoke(position.playerId) ?? Palette.Player(position.playerId); var fill = edge; fill.a = 18;
                 foreach (var trade in position.intervals)
                 {
                     Band(vh, r, trade.entryDay, trade.exitDay, fill, false);
@@ -612,11 +506,6 @@ namespace BlackWhale.UI.View
                     Quad(vh, left, lane, left + 2, r.yMax - p * 2, edge);
                     Quad(vh, right - 2, lane, right, r.yMax - p * 2, edge);
                 }
-            }
-            if (_showFiveDaySegments) for (int boundary = 6; boundary <= 26; boundary += 5) {
-                if (IsDayRevealed(boundary - 1) && IsDayRevealed(boundary)) continue;
-                float x = DayAxis.LeftX(boundary, r.xMin, r.width);
-                Quad(vh, x - 0.75f, r.yMin, x + 0.75f, r.yMax, new Color32(255, 255, 255, 195));
             }
             if (_preview.HasValue) Band(vh, r, _preview.Value.x, _preview.Value.y, _previewOk ? PreviewOkColor : PreviewBadColor, false);
 
@@ -680,16 +569,8 @@ namespace BlackWhale.UI.View
                 Quad(vh, cx - bodyW * 0.5f, y0, cx + bodyW * 0.5f, y1, color);
             }
 
-            // Connect actual, consecutive public closes only. Direction cards never enter the price axis.
-            if (_trendThroughDay.HasValue)
-                for (int i = 1; i < _bars.Length; i++) {
-                    var previous = _bars[i - 1]; var current = _bars[i];
-                    if (current.Day > _trendThroughDay.Value || current.Day > sweep || !previous.Bps.HasValue || !current.Bps.HasValue) continue;
-                    OutlineSegment(vh,
-                        new Vector3(DayAxis.CenterX(previous.Day, r.xMin, r.width), ValueY(r, previous.Bps.Value)),
-                        new Vector3(DayAxis.CenterX(current.Day, r.xMin, r.width), ValueY(r, current.Bps.Value)),
-                        1.4f, new Color32(0xFF, 0xFF, 0xFF, 0x90));
-                }
+            // 주가 캔들 자체가 흐름을 보여 주므로 종가를 연결하는 보조 추세선은 그리지 않는다.
+            // _trendThroughDay 값은 기존 호출부 호환을 위해 유지하지만 화면에는 영향을 주지 않는다.
 
             // 공개 선(지나가는 동안만)
             if (sweep < DayAxis.Count)
@@ -719,6 +600,23 @@ namespace BlackWhale.UI.View
                 float y = FillMarkerY(r, fill, markerHeight, i);
                 FillMarker(vh, x, y, markerWidth, markerHeight, fill.quantity > 0 ? UpColor : DownColor, fill.quantity > 0);
             }
+            // 현재가(진입·청산 시 가격) 실선: 차트 전체 가로로 얇게 그어 현재 가격 위치를 바로 확인한다.
+            if (_livePriceBps.HasValue)
+            {
+                float cy = Mathf.Clamp(ValueY(r, _livePriceBps.Value), r.yMin + 1f, r.yMax - 1f);
+                Color32 lineColor = CurrentLiveLineColor();
+                lineColor.a = 0xCC;
+                Quad(vh, r.xMin, cy - 0.6f, r.xMax, cy + 0.6f, lineColor);
+            }
+            // 평단가(진입가) 점선: 차트 전체 가로로 점선을 긋고, 처음 산 지점에 점을 표시한다.
+            if (_averageEntryBps.HasValue)
+            {
+                float ay = Mathf.Clamp(ValueY(r, _averageEntryBps.Value), r.yMin + 1f, r.yMax - 1f);
+                float ax = DayAxis.CenterX(_averageEntryDay, r.xMin, r.width);
+                for (float x = r.xMin; x < r.xMax; x += 7f)
+                    Quad(vh, x, ay - 0.75f, Mathf.Min(x + 4f, r.xMax), ay + 0.75f, AverageEntryColor);
+                Quad(vh, ax - 3f, ay - 3f, ax + 3f, ay + 3f, AverageEntryColor); // 처음 산 지점 점
+            }
             // 네모칸 테두리는 가로줄·봉·띠보다 나중에(맨 위에) 네 변 모두 그려 온전히 보이게 한다.
             // 예약된 구간도 선택 네모칸과 같은 모양(채움 + 네 변 테두리)으로 그린다.
             foreach (var b in _bands)
@@ -731,20 +629,6 @@ namespace BlackWhale.UI.View
             {
                 float left = DayAxis.LeftX(_currentDay.Value, r.xMin, r.width);
                 BoxOutline(vh, r, left, left + slot, 2f, CurrentDayEdgeColor);
-            }
-            if (_exchangeSendStart.HasValue)
-            {
-                float left = DayAxis.LeftX(_exchangeSendStart.Value, r.xMin, r.width);
-                float right = DayAxis.LeftX(Mathf.Min(30, _exchangeSendStart.Value + 4), r.xMin, r.width) + slot;
-                Quad(vh, left, r.yMin, right, r.yMax, new Color32(0xFF, 0xA9, 0x28, 0x3C));
-                BoxOutline(vh, r, left, right, 2.5f, new Color32(0xFF, 0xA9, 0x28, 0xFF));
-            }
-            if (_exchangeReceiveStart.HasValue)
-            {
-                float left = DayAxis.LeftX(_exchangeReceiveStart.Value, r.xMin, r.width);
-                float right = DayAxis.LeftX(Mathf.Min(30, _exchangeReceiveStart.Value + 4), r.xMin, r.width) + slot;
-                Quad(vh, left, r.yMin, right, r.yMax, new Color32(0x38, 0xBD, 0xF8, 0x3C));
-                BoxOutline(vh, r, left, right, 2.5f, new Color32(0x38, 0xBD, 0xF8, 0xFF));
             }
             // 진입일 후보 표식
             if (_candidate.HasValue && _candidate.Value >= 0 && _candidate.Value < DayAxis.Count)
